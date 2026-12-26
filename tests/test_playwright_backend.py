@@ -83,6 +83,16 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
             "tag": "A", "type": "", "in_form": False, "text": "Read more"
         }))
 
+    def test_sensitive_authentication_and_payment_fields_are_detected(self):
+        self.assertTrue(backend.is_sensitive_field({"type": "password"}))
+        self.assertTrue(backend.is_sensitive_field({"autocomplete": "one-time-code"}))
+        self.assertTrue(backend.is_sensitive_field({"autocomplete": "cc-number"}))
+        self.assertTrue(backend.is_sensitive_field({"placeholder": "Credit card number"}))
+        self.assertTrue(backend.is_sensitive_field({"aria_label": "Security code"}))
+        self.assertFalse(backend.is_sensitive_field({
+            "type": "search", "name": "q", "placeholder": "Search the web"
+        }))
+
     def test_capabilities_endpoint_reports_local_and_optional_engines(self):
         import server
 
