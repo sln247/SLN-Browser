@@ -253,8 +253,10 @@
         <label for="agentEngine" style="color:var(--muted);font-size:13px">Browser engine</label>
         <select id="agentEngine" aria-label="Browser engine">
           <option value="local">SLN Local · ফ্রি, HTML/PDF/DOCX (JavaScript ছাড়া)</option>
+          <option value="playwright_cdp" disabled>SLN Interactive · JavaScript-enabled (CDP সংযোগ নেই)</option>
           <option value="tinyfish">TinyFish Cloud · বাহ্যিক সার্ভিস (ক্রেডিট লাগে)</option>
         </select>
+        <small id="agentEngineStatus" style="display:block;color:var(--muted);line-height:1.5;margin:7px 2px">Interactive browser capability পরীক্ষা করা হচ্ছে…</small>
         <div id="tinyfishUrlGroup" hidden>
           <label for="tinyfishUrl" style="color:var(--muted);font-size:13px">ওয়েবসাইটের URL</label>
           <input id="tinyfishUrl" type="url" maxlength="2048" placeholder="https://example.com">
@@ -266,7 +268,7 @@
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
-      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি এবং নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করে। এটি HTML/PDF/DOCX পড়তে পারে, কিন্তু JavaScript চালানো, viewport scroll, screenshot বা JavaScript-only control চালানো এখনো সমর্থন করে না। TinyFish Cloud আলাদা বাহ্যিক সার্ভিস; এটি SLN-এর নিজস্ব browser engine নয় এবং API key ও wallet credit প্রয়োজন।</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন HTML/PDF/DOCX পড়ে। SLN Interactive নির্বাচন করলে কনফিগার করা CDP browser দিয়ে JavaScript-rendered page পড়া, link follow ও scroll করা যায়; এই Agent mode read-only, form submit বা website পরিবর্তন করে না। TinyFish Cloud আলাদা বাহ্যিক সার্ভিস এবং wallet credit লাগে।</p>
     </section>
 
     <section id="researchPage" class="page-view">
@@ -616,11 +618,39 @@
     const agentEngine = document.getElementById("agentEngine");
     const tinyfishUrlGroup = document.getElementById("tinyfishUrlGroup");
     const tinyfishUrl = document.getElementById("tinyfishUrl");
-    agentEngine.addEventListener("change", () => {
+    function updateAgentEngineHint() {
       const useTinyFish = agentEngine.value === "tinyfish";
+      const useInteractive = agentEngine.value === "playwright_cdp";
       tinyfishUrlGroup.hidden = !useTinyFish;
       tinyfishUrl.required = useTinyFish;
-    });
+      const hint = document.getElementById("agentEngineStatus");
+      if (useTinyFish) {
+        hint.textContent = "বাহ্যিক TinyFish Cloud; API key ও wallet credit প্রয়োজন।";
+      } else if (useInteractive) {
+        hint.textContent = "SLN-এর নিজস্ব Playwright/CDP browser; JavaScript page পড়বে, কিন্তু Agent actions read-only থাকবে।";
+      } else {
+        hint.textContent = "SLN Local HTTP; ফ্রি ও হালকা, তবে JavaScript execute করে না।";
+      }
+    }
+
+    async function loadAgentBrowserCapabilities() {
+      const option = agentEngine.querySelector('option[value="playwright_cdp"]');
+      try {
+        const response = await fetch("/api/browser/capabilities");
+        const data = await response.json();
+        const interactive = (data.engines || []).find(item => item.id === "playwright_cdp");
+        option.disabled = !interactive || !interactive.available;
+        option.textContent = interactive && interactive.available
+          ? "SLN Interactive · JavaScript-enabled"
+          : "SLN Interactive · CDP connection not configured";
+      } catch {
+        option.disabled = true;
+        option.textContent = "SLN Interactive · unavailable";
+      }
+      updateAgentEngineHint();
+    }
+    agentEngine.addEventListener("change", updateAgentEngineHint);
+    loadAgentBrowserCapabilities();
     agentTaskForm.addEventListener("submit", async event => {
       event.preventDefault();
       const task = document.getElementById("agentTask").value.trim();
@@ -630,6 +660,7 @@
       const runSteps = document.getElementById("agentRunSteps");
       const runFindings = document.getElementById("agentRunFindings");
       const useTinyFish = agentEngine.value === "tinyfish";
+      const useInteractive = agentEngine.value === "playwright_cdp";
       const targetUrl = tinyfishUrl.value.trim();
       if (useTinyFish && !targetUrl) {
         runStatus.textContent = "TinyFish ব্যবহার করতে ওয়েবসাইটের URL দিন।";
@@ -637,13 +668,19 @@
         return;
       }
       runButton.disabled = true;
-      runStatus.textContent = useTinyFish ? "TinyFish Cloud browser কাজ করছে… (এতে কিছু সময় লাগতে পারে)" : "Agent পরিকল্পনা করছে এবং ওয়েব উৎস পরীক্ষা করছে…";
+      runStatus.textContent = useTinyFish
+        ? "TinyFish Cloud browser কাজ করছে… (এতে credit খরচ হতে পারে)"
+        : useInteractive
+          ? "SLN Interactive browser দিয়ে JavaScript-rendered ওয়েবপেজ পড়া হচ্ছে…"
+          : "Agent পরিকল্পনা করছে এবং SLN Local HTTP দিয়ে ওয়েব উৎস পরীক্ষা করছে…";
       runSteps.replaceChildren();
       runFindings.replaceChildren();
       try {
         const response = await fetch(useTinyFish ? "/api/agent/tinyfish/stream" : "/api/agent/run", {
           method:"POST", headers:{"Content-Type":"application/json"},
-          body:JSON.stringify(useTinyFish ? {url:targetUrl,goal:task} : {task})
+          body:JSON.stringify(useTinyFish
+            ? {url:targetUrl,goal:task}
+            : {task,browser_engine:useInteractive ? "playwright_cdp" : "local"})
         });
         if (!response.ok) {
           const errorData = await response.json();
