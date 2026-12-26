@@ -163,7 +163,7 @@ def stream_tinyfish_agent(url: str, goal: str, api_key: str):
 
             def decode_buffer() -> dict[str, Any] | None:
                 nonlocal buffered, buffered_bytes
-                event = _decode_event("\\n".join(buffered))
+                event = _decode_event("\n".join(buffered))
                 buffered = []
                 buffered_bytes = 0
                 return event
