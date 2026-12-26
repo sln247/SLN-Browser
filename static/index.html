@@ -157,6 +157,7 @@
             if (!dataLine) continue;
             let item;
             try { item = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
+            if (item.message) { agentStatus.textContent = "Agent error: " + item.message; continue; }
             if (item.type === "STARTED") agentStatus.textContent = "✓ Agent শুরু হয়েছে…";
             else if (item.type === "STREAMING_URL") {
               agentStatus.textContent = "লাইভ ব্রাউজার চলছে: " + (item.streaming_url || "");
