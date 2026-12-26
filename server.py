@@ -578,6 +578,43 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
+    # If primary results are concentrated on too few domains, make at most
+    # two focused recovery searches. Never bypass a site's access controls.
+    if not is_direct_url:
+        primary_hosts = {
+            (urlsplit(item.get("url", "")).hostname or "").lower().removeprefix("www.")
+            for item in candidates if item.get("url")
+        }
+        if len(primary_hosts) < min(target_pages, 4):
+            recovery_queries = [
+                f'"{search_query}" definition',
+                f'"{search_query}" methodology',
+            ]
+            for recovery_query in recovery_queries:
+                try:
+                    recovery_data = search(SearchRequest(q=recovery_query, limit=20))
+                    existing = {normalize_url(item.get("url", "")) for item in candidates}
+                    added = [
+                        item for item in recovery_data["results"]
+                        if normalize_url(item.get("url", "")) not in existing
+                        and agent_search_result_is_relevant(
+                            search_query, item.get("title", ""), item.get("snippet", "")
+                        )
+                    ]
+                    candidates.extend(added)
+                    steps.append({
+                        "action": "search_retry", "status": "completed" if added else "skipped",
+                        "detail": f'বিকল্প সার্চে {len(added)}টি নতুন প্রাসঙ্গিক উৎস পাওয়া গেছে: {recovery_query}',
+                    })
+                    primary_hosts.update(
+                        (urlsplit(item.get("url", "")).hostname or "").lower().removeprefix("www.")
+                        for item in added if item.get("url")
+                    )
+                    if len(primary_hosts) >= min(target_pages, 4):
+                        break
+                except HTTPException as exc:
+                    steps.append({"action": "search_retry", "status": "failed", "detail": str(exc.detail)})
+
     # Read candidates in small waves. Stop as soon as the requested number
     # of relevant pages is collected, rather than opening every search result.
     unique_candidates: list[dict[str, str]] = []
