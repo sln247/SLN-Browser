@@ -269,37 +269,50 @@ def query_terms(query: str) -> list[str]:
     ]
 
 
+def _normalized_query_tokens(value: str) -> set[str]:
+    """Normalize common Bangla inflections for lightweight relevance ranking."""
+    tokens = query_terms(value)
+    normalized: set[str] = set()
+    suffixes = ("সমূহ", "গুলো", "গুলি", "টির", "টির", "এর", "ের", "তে", "টি", "টা")
+    for token in tokens:
+        normalized.add(token)
+        for suffix in suffixes:
+            if token.endswith(suffix) and len(token) - len(suffix) >= 3:
+                normalized.add(token[:-len(suffix)])
+                break
+    return normalized
+
+
 def filter_relevant_results(
     query: str, results: list[dict[str, str]]
 ) -> list[dict[str, str]]:
-    """Remove explicit adult results; rank relevance without hiding all results."""
-    terms = query_terms(query)
+    """Remove explicit adult results and stably rank by title/snippet relevance."""
+    terms = _normalized_query_tokens(query)
     adult_terms = (
         "porn", "xxx", "xvideos", "xnxx", "xhamster", "pornhub",
         "onlyfans", "sex video", "adult video", "nude", "nudes",
         "hentai", "erotic", "১৮+", "অশ্লীল", "পর্ন", "নগ্ন",
     )
-    safe_results = []
-    scored: list[tuple[int, dict[str, str]]] = []
-    for item in results:
+    scored: list[tuple[int, int, dict[str, str]]] = []
+    for position, item in enumerate(results):
         title = item.get("title", "").lower()
         snippet = item.get("snippet", "").lower()
         url = item.get("url", "").lower()
         combined = f"{title} {snippet} {url}"
         if any(term in combined for term in adult_terms):
             continue
-        safe_results.append(item)
-        title_hits = sum(1 for term in terms if term in title)
-        snippet_hits = sum(1 for term in terms if term in snippet)
-        score = title_hits * 3 + snippet_hits
-        scored.append((score, item))
 
-    if not safe_results:
-        return []
-    # Prefer matching results, but never turn a provider's valid response
-    # into an empty page solely because a strict keyword check missed it.
-    matching = [item for score, item in scored if score > 0]
-    return matching if matching else safe_results
+        title_tokens = _normalized_query_tokens(title)
+        snippet_tokens = _normalized_query_tokens(snippet)
+        title_hits = len(terms & title_tokens)
+        snippet_hits = len(terms & snippet_tokens)
+        # A title match is stronger than a passing mention in page metadata.
+        score = title_hits * 5 + snippet_hits
+        scored.append((score, position, item))
+
+    # Stable sort preserves provider order when relevance scores are equal.
+    scored.sort(key=lambda row: (-row[0], row[1]))
+    return [item for _, _, item in scored]
 
 
 def make_summary(results: list[dict[str, str]]) -> str:
