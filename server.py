@@ -413,10 +413,10 @@ def agent_target_page_count(task: str, direct_url: bool = False) -> int:
 
 
 def agent_run_status(findings_count: int, error_count: int, target_count: int = 5) -> str:
-    """Judge completion against the task's chosen page budget, not a fixed three."""
+    """Only mark a run complete when it meets its requested evidence target."""
     if findings_count <= 0:
         return "failed"
-    if findings_count >= target_count or error_count == 0:
+    if findings_count >= target_count:
         return "completed"
     return "partial"
 
