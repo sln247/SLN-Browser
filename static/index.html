@@ -308,12 +308,8 @@
       }
     });
  
-    const pageIds = ["home","search","browser","agent","research","extract","compare","monitor","dataset"];
     function openPage(name) {
-      for (const id of pageIds) {
-        const node = document.getElementById(id === "home" ? "homeView" : id + "Page");
-        if (node) node.classList.toggle(id === name, true), node.classList.toggle("active", id !== "home" && id === name);
-      }
+      document.querySelectorAll(".page-view").forEach(node => node.classList.remove("active"));
       document.getElementById("homeView").style.display = name === "home" ? "block" : "none";
       document.getElementById("searchPage").classList.toggle("active", name === "search");
       document.getElementById("browserPage").classList.toggle("active", name === "browser");
