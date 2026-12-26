@@ -48,7 +48,7 @@ The overview shown above results is made from snippets returned by the sources. 
 This is a starter web application, not yet a full Android APK or a Chromium-based browser engine.
 
 
-## Independent Browser Agent foundation (v0.6.0-dev)
+## Independent Browser Agent foundation (v0.7.0-dev)
 
 SLN now includes its own lightweight HTML browser engine in `browser_engine.py`. It uses an isolated HTTP session per browser session and supports:
 - Navigate to public HTTP/HTTPS HTML pages
@@ -62,7 +62,8 @@ New endpoints:
 - `POST /api/browser/click` — JSON: `{"session_id":"...","index":0}`
 - `POST /api/browser/submit-form` — JSON: `{"session_id":"...","index":0,"fields":{"q":"hello"}}`
 - `POST /api/agent/plan` — JSON: `{"task":"Open https://example.com and inspect the page"}`
+- `POST /api/agent/run` — JSON: `{"task":"Research a topic or open https://example.com"}`; searches when no URL is supplied, then reads up to 3 public HTML pages and returns extracted source snippets and step status.
 
-**Important limitations:** this is an HTTP/HTML engine, not a full graphical browser. It does not execute page JavaScript, render pixels, scroll a viewport, or interact with JavaScript-only controls. The planner is rule-based and does not yet autonomously execute a multi-step plan or use an LLM. Private/local network destinations are blocked. Browser sessions are in-memory and are lost when the server restarts.
+**Important limitations:** this is an HTTP/HTML engine, not a full graphical browser. It does not execute page JavaScript, render pixels, scroll a viewport, or interact with JavaScript-only controls. The first bounded Agent runner can execute a limited read-only sequence: search (when no URL is supplied), open up to three public HTML pages, extract text, and return source URLs plus step status. It is rule-based, not LLM-driven; it does not execute JavaScript, log in, submit forms, or perform actions that modify websites. Private/local network destinations are blocked. Browser sessions are in-memory and are lost when the server restarts.
 
 TinyFish is not used and no TinyFish account/API key is required.
