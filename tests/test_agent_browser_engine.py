@@ -28,6 +28,30 @@ class AgentBrowserEngineRoutingTests(unittest.TestCase):
         self.assertEqual(result["findings"], [])
         self.assertEqual(result["steps"][-1]["action"], "cancel")
 
+    def test_resume_reuses_completed_findings_without_reopening_their_urls(self):
+        import os
+        from unittest.mock import Mock, patch
+
+        payload = server.AgentPlanRequest(task="https://example.com")
+        previous = [{
+            "title": "Example Domain",
+            "url": "https://example.com",
+            "source": "Previous run",
+            "snippet": "Previously collected evidence",
+            "document_type": "html",
+        }]
+        with patch.dict(os.environ, {}, clear=True):
+            with patch("browser_backends.get_session") as get_session:
+                result = server._agent_run_execute(
+                    payload, resume_findings=previous
+                )
+        get_session.assert_not_called()
+        self.assertEqual(result["findings"], previous)
+        self.assertTrue(any(
+            step["action"] == "resume_checkpoint"
+            for step in result["steps"]
+        ))
+
     def test_agent_request_defaults_to_local_http(self):
         payload = server.AgentPlanRequest(task="একটি ওয়েবসাইট পড়ো")
         self.assertEqual(payload.browser_engine, "local")
