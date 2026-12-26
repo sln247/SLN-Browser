@@ -25,6 +25,66 @@ class AgentRecoveryTests(unittest.TestCase):
         ))
 
 
+    def test_only_transient_browser_read_errors_are_retryable(self):
+        import requests
+        from fastapi import HTTPException
+        from server import is_retryable_agent_read_error
+
+        self.assertTrue(is_retryable_agent_read_error(requests.Timeout()))
+        self.assertTrue(is_retryable_agent_read_error(requests.ConnectionError()))
+        self.assertTrue(is_retryable_agent_read_error(HTTPException(503, "temporary")))
+        self.assertTrue(is_retryable_agent_read_error(HTTPException(504, "timeout")))
+        self.assertFalse(is_retryable_agent_read_error(HTTPException(429, "rate limited")))
+        self.assertFalse(is_retryable_agent_read_error(HTTPException(403, "forbidden")))
+        self.assertFalse(is_retryable_agent_read_error(HTTPException(404, "missing")))
+
+    def test_retries_one_transient_direct_page_read_and_reports_it(self):
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from fastapi import HTTPException
+        from server import AgentPlanRequest, _agent_run_execute
+
+        page = {
+            "session_id": "c" * 32,
+            "engine": "local",
+            "url": "https://example.com",
+            "title": "Example Domain",
+            "text": "Example Domain",
+            "links": [],
+        }
+        session = SimpleNamespace(open=Mock(side_effect=[
+            HTTPException(503, "temporary upstream failure"),
+            page,
+        ]))
+        with patch.dict(os.environ, {}, clear=True):
+            with patch("browser_backends.get_session", return_value=session):
+                with patch("browser_backends.close_session", return_value=True):
+                    with patch("server.time.sleep") as sleep:
+                        result = _agent_run_execute(AgentPlanRequest(task="https://example.com"))
+        self.assertEqual(len(result["findings"]), 1, result)
+        self.assertEqual(session.open.call_count, 2)
+        sleep.assert_called_once_with(0.25)
+        retry_steps = [step for step in result["steps"] if step["action"] == "read_retry"]
+        self.assertEqual(len(retry_steps), 1)
+
+    def test_does_not_retry_rate_limited_browser_read(self):
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from fastapi import HTTPException
+        from server import AgentPlanRequest, _agent_run_execute
+
+        session = SimpleNamespace(open=Mock(side_effect=HTTPException(429, "rate limited")))
+        with patch.dict(os.environ, {}, clear=True):
+            with patch("browser_backends.get_session", return_value=session):
+                with patch("browser_backends.close_session", return_value=True):
+                    with patch("server.time.sleep") as sleep:
+                        result = _agent_run_execute(AgentPlanRequest(task="https://example.com"))
+        self.assertEqual(result["findings"], [])
+        self.assertEqual(session.open.call_count, 1)
+        sleep.assert_not_called()
+
     def test_retries_search_after_all_primary_pages_fail_to_open(self):
         from unittest.mock import patch
         from fastapi import HTTPException

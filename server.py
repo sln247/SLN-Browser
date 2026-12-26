@@ -5,6 +5,7 @@ from typing import Any, Literal
 from urllib.parse import quote_plus, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 import re
+import time
 from email.utils import parsedate_to_datetime
 
 import requests
@@ -750,6 +751,13 @@ def agent_needs_source_recovery(candidates: list[dict[str, str]], target_pages: 
     return len(hosts) < min(target_pages, 4)
 
 
+def is_retryable_agent_read_error(error: Exception) -> bool:
+    """Retry only transient read failures; never repeat client, policy or rate-limit errors."""
+    if isinstance(error, HTTPException):
+        return error.status_code in {502, 503, 504}
+    return isinstance(error, (requests.Timeout, requests.ConnectionError))
+
+
 def select_agent_candidates(
     candidates: list[dict[str, str]],
     search_query: str,
@@ -1067,27 +1075,38 @@ def _agent_run_execute_inner(
             desktop_host = parts.hostname.replace(".m.wikipedia.org", ".wikipedia.org")
             variants.append(urlunsplit((parts.scheme, desktop_host, parts.path, parts.query, "")))
         last_error: Exception | None = None
+        retries = 0
         for candidate_url in dict.fromkeys(variants):
-            page: dict[str, Any] | None = None
-            try:
-                page = open_agent_page(candidate_url)
-                text = " ".join(page.get("text", "").split())
-                page_title = page.get("title") or item.get("title", "Untitled")
-                page_relevant = agent_page_is_relevant(search_query, page_title, text)
-                result_relevant = agent_page_is_relevant(
-                    search_query, item.get("title", ""), item.get("snippet", "")
-                )
-                if not is_direct_url and not (page_relevant or result_relevant):
-                    return {"kind": "skipped", "url": original_url, "title": page_title}
-                return {
-                    "kind": "completed", "item": item, "page": page,
-                    "text": text, "title": page_title, "url": original_url,
-                }
-            except (HTTPException, requests.RequestException, ValueError) as exc:
-                last_error = exc
-            finally:
-                if page is not None:
-                    close_agent_page(page)
+            for attempt in range(2):
+                page: dict[str, Any] | None = None
+                try:
+                    page = open_agent_page(candidate_url)
+                    text = " ".join(page.get("text", "").split())
+                    page_title = page.get("title") or item.get("title", "Untitled")
+                    page_relevant = agent_page_is_relevant(search_query, page_title, text)
+                    result_relevant = agent_page_is_relevant(
+                        search_query, item.get("title", ""), item.get("snippet", "")
+                    )
+                    if not is_direct_url and not (page_relevant or result_relevant):
+                        return {
+                            "kind": "skipped", "url": original_url,
+                            "title": page_title, "retries": retries,
+                        }
+                    return {
+                        "kind": "completed", "item": item, "page": page,
+                        "text": text, "title": page_title, "url": original_url,
+                        "retries": retries,
+                    }
+                except (HTTPException, requests.RequestException, ValueError) as exc:
+                    last_error = exc
+                    if attempt == 0 and retries == 0 and is_retryable_agent_read_error(exc):
+                        retries += 1
+                        time.sleep(0.25)
+                        continue
+                    break
+                finally:
+                    if page is not None:
+                        close_agent_page(page)
         if isinstance(last_error, HTTPException):
             reason = str(last_error.detail)
         elif last_error is not None:
@@ -1095,7 +1114,10 @@ def _agent_run_execute_inner(
             reason = f"HTTP {status_code}" if status_code else type(last_error).__name__
         else:
             reason = "UnknownError"
-        return {"kind": "failed", "url": original_url, "reason": reason}
+        return {
+            "kind": "failed", "url": original_url, "reason": reason,
+            "retries": retries,
+        }
 
     # Preserve search ranking while allowing up to three independent reads at once.
     for batch_start in range(0, len(unique_candidates), 3):
@@ -1119,6 +1141,11 @@ def _agent_run_execute_inner(
 
         for index in sorted(batch_results):
             result = batch_results[index]
+            if result.get("retries"):
+                steps.append({
+                    "action": "read_retry", "status": "completed",
+                    "detail": f'{result["url"]}: সাময়িক ত্রুটির পর {result["retries"]} বার পুনরায় চেষ্টা করা হয়েছে',
+                })
             if result["kind"] == "failed":
                 errors.append(f'{result["url"]}: {result["reason"]}')
                 steps.append({"action": "extract", "status": "failed", "detail": f'{result["url"]}: {result["reason"]}'})
@@ -1184,6 +1211,11 @@ def _agent_run_execute_inner(
                     if len(findings) >= target_pages:
                         break
                     result = read_candidate(item)
+                    if result.get("retries"):
+                        steps.append({
+                            "action": "read_retry", "status": "completed",
+                            "detail": f'{result["url"]}: সাময়িক ত্রুটির পর {result["retries"]} বার পুনরায় চেষ্টা করা হয়েছে',
+                        })
                     if result["kind"] == "failed":
                         errors.append(f'{result["url"]}: {result["reason"]}')
                         steps.append({"action": "extract", "status": "failed", "detail": f'{result["url"]}: {result["reason"]}'})
