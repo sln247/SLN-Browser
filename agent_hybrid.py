@@ -135,7 +135,6 @@ def run_hybrid_agent(
                     item for item in output_items
                     if isinstance(item, dict) and item.get("type") == "function_call"
                 ]
-                gemini_text: list[str] = []
             else:
                 declarations = [{
                     "type": "function",
@@ -172,7 +171,6 @@ def run_hybrid_agent(
                     item for item in output_items
                     if isinstance(item, dict) and item.get("type") == "function_call"
                 ]
-                gemini_text = [str(payload.get("output_text", ""))]
         except (requests.RequestException, ValueError, TypeError, AttributeError):
             return None
 
@@ -187,7 +185,12 @@ def run_hybrid_agent(
                             parts.append(part["text"])
                 final_answer = "\n".join(parts).strip()[:MAX_FINAL_CHARS]
             else:
-                final_answer = "\n".join(gemini_text).strip()[:MAX_FINAL_CHARS]
+                final_answer = str(payload.get("output_text", "") or "").strip()[:MAX_FINAL_CHARS]
+                if not final_answer:
+                    final_answer = "\n".join(
+                        str(item.get("text", "")) for item in output_items
+                        if item.get("type") == "text" and item.get("text")
+                    ).strip()[:MAX_FINAL_CHARS]
             break
 
         # Replay the model's complete output before sending function results.
