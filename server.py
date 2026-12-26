@@ -271,7 +271,7 @@ def query_terms(query: str) -> list[str]:
     # alone. Include the full Bengali block so words such as "অর্থনৈতিক"
     # remain intact instead of becoming fragments.
     ignored = {
-        "কি", "কেন", "কিভাবে", "কীভাবে", "কবে", "কোথায়", "কোথায়",
+        "কি", "কেন", "কিভাবে", "কীভাবে", "কবে", "কোথায়", "কোথায়", "অবস্থা",
         "হবে", "হয়", "হয়", "পারবে", "পারে", "করবে", "করেছে",
         "নিয়ে", "নিয়ে", "এবং", "অথবা", "করো", "করুন", "দাও",
         "the", "is", "are", "was", "were", "a", "an", "and", "or",
@@ -290,12 +290,28 @@ def _normalized_query_tokens(value: str) -> set[str]:
     tokens = query_terms(value)
     normalized: set[str] = set()
     suffixes = ("সমূহ", "গুলো", "গুলি", "টির", "এর", "ের", "তে", "টি", "টা")
+    # Canonicalize common Bangla/English equivalents so Bengali queries can
+    # match English-language search results without weakening relevance checks.
+    aliases = {
+        "বাংলাদেশ": "bangladesh",
+        "india": "india", "ভারত": "india",
+        "যুক্তরাষ্ট্র": "usa", "আমেরিকা": "usa", "usa": "usa",
+        "অর্থনৈতিক": "economy", "অর্থনীতি": "economy",
+        "economic": "economy", "economics": "economy", "economy": "economy",
+        "মূল্যস্ফীতি": "inflation", "মুদ্রাস্ফীতি": "inflation",
+        "inflation": "inflation",
+        "জিডিপি": "gdp", "gdp": "gdp",
+        "বেকারত্ব": "unemployment", "unemployment": "unemployment",
+    }
     for token in tokens:
-        normalized.add(token)
+        base = token
         for suffix in suffixes:
             if token.endswith(suffix) and len(token) - len(suffix) >= 3:
-                normalized.add(token[:-len(suffix)])
+                base = token[:-len(suffix)]
                 break
+        canonical = aliases.get(base, base)
+        if canonical:
+            normalized.add(canonical)
     return normalized
 
 
