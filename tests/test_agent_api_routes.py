@@ -39,7 +39,7 @@ class AgentRouteTests(unittest.TestCase):
             goal="Read the page",
         )
         with patch("server.prepare_tinyfish_request", return_value=("https://example.com", "server-key")):
-            with patch("server.stream_tinyfish_agent", return_value=iter(["data: {}\\n\\n"])):
+            with patch("server.stream_tinyfish_agent", return_value=iter(["data: {}\n\n"])):
                 response = server.tinyfish_agent_stream(payload)
 
         self.assertEqual(response.media_type, "text/event-stream")
