@@ -975,6 +975,7 @@ def _agent_run_execute_inner(
             click_fn=click_agent_link,
             scroll_fn=scroll_agent_page if payload.browser_engine == "playwright_cdp" else None,
             cancel_check=check_cancelled,
+            progress_callback=progress_callback,
         )
         check_cancelled()
         if hybrid_result is None and payload.browser_engine == "playwright_cdp":
