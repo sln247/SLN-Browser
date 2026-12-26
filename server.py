@@ -516,6 +516,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     task = payload.task.strip()
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
+    search_query = agent_search_query(task)
     steps: list[dict[str, str]] = []
     findings: list[dict[str, str]] = []
     errors: list[str] = []
@@ -526,7 +527,6 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     else:
         steps.append({"action": "search", "status": "running", "detail": "SLN-এর বিদ্যমান Search Engine দিয়ে উৎস খোঁজা"})
         try:
-            search_query = agent_search_query(task)
             search_data = search(SearchRequest(q=search_query, limit=20))
             candidates = search_data["results"]
             # Rank and discard candidates with no meaningful title/snippet overlap.
@@ -581,8 +581,14 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
             continue
         text = " ".join(page.get("text", "").split())
         page_title = page.get("title") or item.get("title", "Untitled")
-        content_score = agent_relevance_score(task, page_title, text)
-        if not is_direct_url and not agent_page_is_relevant(task, page_title, text):
+        # Validate both the extracted page and the search-result title/snippet.
+        # Some sites expose a generic/short HTML shell while the search result
+        # itself has a strong topic match; do not discard that source blindly.
+        page_relevant = agent_page_is_relevant(search_query, page_title, text)
+        result_relevant = agent_page_is_relevant(
+            search_query, item.get("title", ""), item.get("snippet", "")
+        )
+        if not is_direct_url and not (page_relevant or result_relevant):
             detail = f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই, উৎস বাদ: {page_title}'
             steps.append({"action": "extract", "status": "skipped", "detail": detail})
             continue
