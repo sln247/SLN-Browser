@@ -254,12 +254,15 @@
         </select>
         <small id="agentEngineStatus" style="display:block;color:var(--muted);line-height:1.5;margin:7px 2px">Interactive browser capability পরীক্ষা করা হচ্ছে…</small>
         <textarea id="agentTask" rows="3" maxlength="1000" required placeholder="আপনি কী কাজ করতে চান?"></textarea>
-        <button id="agentRunButton" type="submit">▶ কাজ শুরু করুন</button>
+        <div style="display:flex;gap:9px;flex-wrap:wrap">
+          <button id="agentRunButton" type="submit">▶ কাজ শুরু করুন</button>
+          <button id="agentCancelButton" type="button" disabled style="background:#3b2529;color:#ffd7dc">কাজ বাতিল</button>
+        </div>
       </form>
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
-      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন HTML/PDF/DOCX পড়ে। SLN Interactive নির্বাচন করলে কনফিগার করা CDP browser দিয়ে JavaScript-rendered page পড়া, link follow ও scroll করা যায়; এই Agent mode read-only, form submit বা website পরিবর্তন করে না। SLN কোনো TinyFish API, account বা cloud dependency ব্যবহার করে না।</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন HTML/PDF/DOCX পড়ে। SLN Interactive নির্বাচন করলে কনফিগার করা CDP browser দিয়ে JavaScript-rendered page পড়া, link follow ও scroll করা যায়; এই Agent mode read-only, form submit বা website পরিবর্তন করে না। SLN কোনো TinyFish API, account বা cloud dependency ব্যবহার করে না। Cancel হলো cooperative: চলমান HTTP/CDP request শেষ বা timeout হওয়া পর্যন্ত সামান্য সময় লাগতে পারে।</p>
     </section>
 
     <section id="researchPage" class="page-view">
@@ -607,6 +610,9 @@
     }
     const agentTaskForm = document.getElementById("agentTaskForm");
     const agentEngine = document.getElementById("agentEngine");
+    const agentCancelButton = document.getElementById("agentCancelButton");
+    let activeAgentRunId = null;
+    let agentCancelRequested = false;
     function updateAgentEngineHint() {
       const useInteractive = agentEngine.value === "playwright_cdp";
       const hint = document.getElementById("agentEngineStatus");
@@ -633,6 +639,29 @@
     }
     agentEngine.addEventListener("change", updateAgentEngineHint);
     loadAgentBrowserCapabilities();
+
+    agentCancelButton.addEventListener("click", async () => {
+      if (!activeAgentRunId || agentCancelButton.disabled) return;
+      agentCancelButton.disabled = true;
+      agentCancelRequested = true;
+      runStatusForCancel("বাতিলের অনুরোধ পাঠানো হচ্ছে…");
+      try {
+        const response = await fetch(
+          "/api/agent/history/" + encodeURIComponent(activeAgentRunId) + "/cancel",
+          {method:"POST"}
+        );
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "বাতিলের অনুরোধ গ্রহণ করা যায়নি।");
+        runStatusForCancel("বাতিলের অনুরোধ গ্রহণ করা হয়েছে; চলমান browser request শেষ হলে Agent থামবে।");
+      } catch (error) {
+        agentCancelRequested = false;
+        agentCancelButton.disabled = false;
+        runStatusForCancel("বাতিল করা যায়নি: " + error.message);
+      }
+    });
+    function runStatusForCancel(message) {
+      document.getElementById("agentRunStatus").textContent = message;
+    }
 
     agentTaskForm.addEventListener("submit", async event => {
       event.preventDefault();
@@ -664,6 +693,9 @@
         }
         const started = await startResponse.json();
         if (!started.run_id) throw new Error("Agent run ID পাওয়া যায়নি।");
+        activeAgentRunId = started.run_id;
+        agentCancelRequested = false;
+        agentCancelButton.disabled = false;
         runStatus.textContent = "Agent চালু হয়েছে · Run " + started.run_id.slice(0, 8);
         let data = null;
         let lastProgressCount = 0;
@@ -690,7 +722,9 @@
             }
             lastProgressCount = liveSteps.length;
           }
-          runStatus.textContent = "অবস্থা: " + record.status + " · " + liveSteps.length + "টি ধাপ সম্পন্ন/চলমান";
+          runStatus.textContent = agentCancelRequested
+            ? "বাতিলের অনুরোধ প্রক্রিয়াধীন… · " + liveSteps.length + "টি ধাপ"
+            : "অবস্থা: " + record.status + " · " + liveSteps.length + "টি ধাপ সম্পন্ন/চলমান";
           if (record.status !== "running") {
             data = {...progress, status:record.status, run_id:started.run_id};
             break;
@@ -766,6 +800,9 @@
       } catch (error) {
         runStatus.textContent = "দুঃখিত: " + error.message;
       } finally {
+        activeAgentRunId = null;
+        agentCancelRequested = false;
+        agentCancelButton.disabled = true;
         runButton.disabled = false;
       }
     });
