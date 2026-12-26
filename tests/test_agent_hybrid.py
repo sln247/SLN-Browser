@@ -139,16 +139,13 @@ class HybridPlannerTests(unittest.TestCase):
         search_response = Mock()
         search_response.raise_for_status.return_value = None
         search_response.json.return_value = {
-            "candidates": [{
-                "content": {"role": "model", "parts": [{"functionCall": function_call}]}
-            }]
+            "steps": [{"type": "function_call", **function_call}]
         }
         final_response = Mock()
         final_response.raise_for_status.return_value = None
         final_response.json.return_value = {
-            "candidates": [{
-                "content": {"role": "model", "parts": [{"text": "Gemini-এর উৎসভিত্তিক উত্তর"}]}
-            }]
+            "steps": [{"type": "text", "text": "Gemini-এর উৎসভিত্তিক উত্তর"}],
+            "output_text": "Gemini-এর উৎসভিত্তিক উত্তর",
         }
         search_fn = Mock(return_value=[{
             "title": "বাংলাদেশ", "url": "https://example.com",
@@ -170,15 +167,21 @@ class HybridPlannerTests(unittest.TestCase):
         self.assertEqual(result["agent_mode"], "hybrid_ai")
         search_fn.assert_called_once_with("বাংলাদেশ", 5)
         self.assertEqual(post.call_count, 2)
+        self.assertEqual(
+            post.call_args_list[0].args[0],
+            "https://generativelanguage.googleapis.com/v1beta/interactions",
+        )
         first_payload = post.call_args_list[0].kwargs["json"]
-        self.assertEqual(first_payload["systemInstruction"]["parts"][0]["text"], agent_hybrid.INSTRUCTIONS)
-        self.assertEqual(first_payload["tools"][0]["functionDeclarations"][0]["name"], "search_web")
+        self.assertEqual(first_payload["system_instruction"], agent_hybrid.INSTRUCTIONS)
+        self.assertFalse(first_payload["store"])
+        self.assertEqual(first_payload["tools"][0]["name"], "search_web")
         self.assertEqual(post.call_args_list[0].kwargs["headers"]["x-goog-api-key"], "gemini-test-key")
-        second_contents = post.call_args_list[1].kwargs["json"]["contents"]
+        second_input = post.call_args_list[1].kwargs["json"]["input"]
         self.assertTrue(any(
-            part.get("functionResponse", {}).get("name") == "search_web"
-            for content in second_contents if content.get("role") == "function"
-            for part in content.get("parts", [])
+            step.get("type") == "function_result"
+            and step.get("name") == "search_web"
+            and step.get("call_id") == "gemini-call-1"
+            for step in second_input
         ))
 
 
