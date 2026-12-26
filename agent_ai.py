@@ -12,6 +12,8 @@ from typing import Any
 
 import requests
 
+from ai_provider import provider_api_key, provider_model, selected_ai_provider
+
 MAX_EVIDENCE_ITEMS = 12
 MAX_EVIDENCE_CHARS = 24_000
 MAX_ANSWER_CHARS = 8_000
@@ -21,9 +23,50 @@ def openai_agent_enabled() -> bool:
     return bool(os.getenv("OPENAI_API_KEY", "").strip())
 
 
+def gemini_agent_enabled() -> bool:
+    return bool(os.getenv("GEMINI_API_KEY", "").strip())
+
+
+def _synthesize_with_gemini(prompt: str, instructions: str) -> str | None:
+    api_key = provider_api_key("gemini")
+    model = provider_model("gemini")
+    if not api_key or not model:
+        return None
+    try:
+        response = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            headers={
+                "x-goog-api-key": api_key,
+                "Content-Type": "application/json",
+            },
+            json={
+                "systemInstruction": {"parts": [{"text": instructions}]},
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {"maxOutputTokens": 1800},
+            },
+            timeout=(8, 35),
+        )
+        response.raise_for_status()
+        payload = response.json()
+        candidates = payload.get("candidates", [])
+        if not isinstance(candidates, list):
+            return None
+        parts = []
+        for candidate in candidates[:1]:
+            content = candidate.get("content", {})
+            for part in content.get("parts", []):
+                if isinstance(part.get("text"), str):
+                    parts.append(part["text"])
+        answer = "\\n".join(parts).strip()[:MAX_ANSWER_CHARS]
+        return answer or None
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return None
+
+
 def synthesize_findings(task: str, findings: list[dict[str, Any]]) -> str | None:
     """Return a concise, source-grounded answer, or None when optional AI is off."""
-    if not openai_agent_enabled() or not findings:
+    provider = selected_ai_provider()
+    if provider is None or not findings:
         return None
     evidence = []
     remaining = MAX_EVIDENCE_CHARS
@@ -55,6 +98,9 @@ def synthesize_findings(task: str, findings: list[dict[str, Any]]) -> str | None
         "Do not invent facts or citations. Cite claims with the exact source URLs supplied. "
         "If evidence conflicts or is insufficient, say so clearly. Respond in the user's language."
     )
+
+    if provider == "gemini":
+        return _synthesize_with_gemini(prompt, instructions)
 
     # Prefer the optional Agents SDK when installed; fall back to the official
     # Responses REST API so Android/Termux does not need native Rust wheels.
