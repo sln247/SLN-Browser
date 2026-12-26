@@ -11,13 +11,15 @@ TinyFish is a collection of web-access primitives and higher-level agent product
 
 | TinyFish product | Publicly documented responsibility | Public API surface |
 |---|---|---|
-| TinySearch | Ranked web search results with URLs and snippets | TinySearch API (base host: `api.search.tinyfish.ai`) |
+| Mako | Web-native model for live workflows | Hosted model/product; no public source code for the hosted model is implied |\n| TinySearch | Ranked web search results with URLs and snippets | TinySearch API (base host: `api.search.tinyfish.ai`) |
 | TinyFetch | Fetch a URL and return cleaned Markdown, HTML or JSON, including rendered pages | TinyFetch API (base host: `api.fetch.tinyfish.ai`) |
 | TinyBrowser | Managed cloud Chromium session controlled through CDP | Session API + CDP WebSocket (see official reference; exact route is versioned) |
 | TinyAgent | Natural-language goal execution with browser navigation and actions | `POST https://agent.tinyfish.ai/v1/automation/run`, `run-async`, `run-sse`, `run-batch` |
 | TinyResearch | Multi-source research and cited reports | `POST https://agent.tinyfish.ai/v1/automation/run-research` |
 | TinyMonitor | Scheduled checks for changes | Product API documented by TinyFish |
 | TinySet | Structured datasets collected from the live web | Product API documented by TinyFish |
+
+TinyFish also documents supporting infrastructure beyond the named APIs: credential vaulting, browser profiles/persistent sessions, proxy configuration, live browser preview, SDKs and MCP integrations. An independent SLN design must address these separately through encrypted secrets, isolated profiles, session lifecycle, proxy policy and an inspectable live session; the public cookbook alone does not provide this hosted infrastructure.
 
 Official references:
 - Product/API map: https://docs.tinyfish.ai/
