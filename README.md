@@ -126,3 +126,14 @@ disabled, unavailable, or returns an unusable response, the existing determinist
 workflow runs instead. Configure `OPENAI_API_KEY` and optional `OPENAI_MODEL` only in the
 server environment. Unit tests mock API responses; a live API call and Android/Termux runtime
 have not been verified by those tests.
+
+### Hybrid Agent: safe follow-link navigation
+
+The Hybrid AI Planner can now call `click_link` after `open_page` to follow a numbered
+link extracted from that same browser session. The model must reuse the returned
+`session_id` and link `index`; the existing Browser Engine performs the navigation
+and validates the destination and redirects. Followed pages count toward the same
+four-page and six-tool-call limits, and only a small list of link labels is sent back
+to the model. This remains read-only HTTP navigation: no JavaScript execution,
+login, form submission, or website mutation. The feature is covered by mocked unit
+tests; a live OpenAI API session and Android/Termux runtime still require testing.

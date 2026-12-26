@@ -66,5 +66,68 @@ class HybridPlannerTests(unittest.TestCase):
                 self.assertIsNone(agent_hybrid.run_hybrid_agent("research", lambda q, n: [], lambda u: {}))
 
 
+    def test_model_can_follow_link_from_opened_page(self):
+        session_id = "a" * 32
+        open_call = {
+            "type": "function_call", "name": "open_page",
+            "call_id": "call_open_1", "arguments": '{"url":"https://example.com"}',
+        }
+        click_call = {
+            "type": "function_call", "name": "click_link",
+            "call_id": "call_click_1",
+            "arguments": '{"session_id":"' + session_id + '","index":1}',
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "লিংকের তথ্যসহ উত্তর"}],
+        }
+        first_page = {
+            "session_id": session_id, "url": "https://example.com",
+            "title": "Example", "text": "প্রথম পৃষ্ঠা",
+            "links": [{"index": 1, "text": "Details"}],
+        }
+        second_page = {
+            "session_id": session_id, "url": "https://example.com/details",
+            "title": "Details", "text": "দ্বিতীয় পৃষ্ঠার তথ্য", "links": [],
+        }
+        browser_session = Mock()
+        browser_session.click.return_value = second_page
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([open_call]), api_response([click_call]), api_response([final])
+            ]):
+                with patch("browser_engine.get_session", return_value=browser_session):
+                    result = agent_hybrid.run_hybrid_agent(
+                        "example সাইটের বিস্তারিত দেখো", lambda q, n: [],
+                        Mock(return_value=first_page),
+                    )
+        browser_session.click.assert_called_once_with(1)
+        self.assertEqual(result["limits"]["pages_opened"], 2)
+        self.assertEqual(result["findings"][1]["url"], "https://example.com/details")
+        self.assertEqual(result["steps"][-1]["action"], "ai_click_link")
+
+    def test_click_link_rejects_invalid_session_and_index(self):
+        invalid_session_call = {
+            "type": "function_call", "name": "click_link",
+            "call_id": "call_click_bad",
+            "arguments": '{"session_id":"not-a-session","index":0}',
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "নিরাপদে প্রত্যাখ্যান"}],
+        }
+        browser_get_session = Mock()
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([invalid_session_call]), api_response([final])
+            ]):
+                with patch("browser_engine.get_session", browser_get_session):
+                    result = agent_hybrid.run_hybrid_agent(
+                        "লিংক দেখো", lambda q, n: [], lambda url: {}
+                    )
+        browser_get_session.assert_not_called()
+        self.assertEqual(result["steps"][0]["status"], "failed")
+
+
 if __name__ == "__main__":
     unittest.main()
