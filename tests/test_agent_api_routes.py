@@ -24,6 +24,7 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(routes[0].endpoint.__name__, "agent_start")
 
     def test_agent_start_queues_background_run_and_returns_id(self):
+        import threading
         from fastapi import BackgroundTasks
         from types import SimpleNamespace
         from unittest.mock import patch
