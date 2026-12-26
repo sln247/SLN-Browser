@@ -231,13 +231,13 @@
       <form id="agentTaskForm">
         <label for="agentEngine" style="color:var(--muted);font-size:13px">Browser engine</label>
         <select id="agentEngine" aria-label="Browser engine">
-          <option value="local">SLN Local · ফ্রি, JavaScript ছাড়া</option>
-          <option value="tinyfish">TinyFish Cloud · JavaScript ও বাস্তব browser action</option>
+          <option value="local">SLN Local · ফ্রি, HTML/PDF/DOCX (JavaScript ছাড়া)</option>
+          <option value="tinyfish">TinyFish Cloud · বাহ্যিক সার্ভিস (ক্রেডিট লাগে)</option>
         </select>
         <div id="tinyfishUrlGroup" hidden>
           <label for="tinyfishUrl" style="color:var(--muted);font-size:13px">ওয়েবসাইটের URL</label>
           <input id="tinyfishUrl" type="url" maxlength="2048" placeholder="https://example.com">
-          <small>TINYFISH_API_KEY সার্ভারে সেট থাকতে হবে এবং TinyFish account-এ পর্যাপ্ত credit থাকতে হবে।</small>
+          <small>এটি TinyFish-এর নিজস্ব cloud service—SLN-এর নিজস্ব ইঞ্জিন নয়। API key ও TinyFish wallet credit প্রয়োজন; ব্যবহার অনুযায়ী খরচ হতে পারে।</small>
         </div>
         <textarea id="agentTask" rows="3" maxlength="1000" required placeholder="আপনি কী কাজ করতে চান?"></textarea>
         <button id="agentRunButton" type="submit">▶ কাজ শুরু করুন</button>
@@ -245,7 +245,7 @@
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
-      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি এবং নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করে; এটি JavaScript চালায় না। TinyFish Cloud নির্বাচন করলে JavaScript-নির্ভর সাইটে বাস্তব browser action ও লাইভ অগ্রগতি পাওয়া যায়; এর জন্য সার্ভারে API key এবং TinyFish account-এ credit প্রয়োজন।</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি এবং নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করে। এটি HTML/PDF/DOCX পড়তে পারে, কিন্তু JavaScript চালানো, viewport scroll, screenshot বা JavaScript-only control চালানো এখনো সমর্থন করে না। TinyFish Cloud আলাদা বাহ্যিক সার্ভিস; এটি SLN-এর নিজস্ব browser engine নয় এবং API key ও wallet credit প্রয়োজন।</p>
     </section>
 
     <section id="researchPage" class="page-view">
