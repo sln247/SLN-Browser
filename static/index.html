@@ -355,7 +355,8 @@
         runSteps.append(stepHeading);
         for (const step of data.steps || []) {
           const line = document.createElement("p");
-          line.textContent = (step.status === "failed" ? "✕ " : "✓ ") + step.action + " — " + step.detail;
+          const marker = step.status === "failed" ? "✕ " : step.status === "skipped" ? "– " : step.status === "running" ? "… " : "✓ ";
+          line.textContent = marker + step.action + " — " + step.detail;
           line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
           runSteps.append(line);
         }
