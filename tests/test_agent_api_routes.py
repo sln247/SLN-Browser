@@ -41,6 +41,27 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(len(background.tasks), 1)
         self.assertEqual(background.tasks[0].func, server._execute_agent_background)
 
+    def test_background_worker_persists_terminal_result(self):
+        from unittest.mock import patch
+
+        payload = server.AgentPlanRequest(task="Read a public page")
+        result = {"status": "completed", "steps": [], "findings": []}
+        with patch("server._agent_run_execute", return_value=result) as execute:
+            with patch("server.finish_run") as finish:
+                server._execute_agent_background("run-123", payload)
+        execute.assert_called_once_with(payload, run_id="run-123")
+        finish.assert_called_once_with("run-123", "completed", result)
+
+    def test_background_worker_records_safe_failure(self):
+        from fastapi import HTTPException
+        from unittest.mock import patch
+
+        payload = server.AgentPlanRequest(task="Read a public page")
+        with patch("server._agent_run_execute", side_effect=HTTPException(503, "unavailable")):
+            with patch("server.finish_run") as finish:
+                server._execute_agent_background("run-456", payload)
+        finish.assert_called_once_with("run-456", "failed", {"error": "unavailable"})
+
     def test_history_endpoints_are_registered(self):
         paths = {
             route.path for route in server.app.routes
