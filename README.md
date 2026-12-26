@@ -4,6 +4,11 @@ A lightweight, mobile-first Bangla/English web-search interface with a small Fas
 
 ## Current features
 
+- AI Browser Agent task panel: submit a website URL and natural-language goal
+- Live TinyFish Agent SSE event relay (progress, live browser URL, final result)
+- TinyFish API key is read only from the server environment; it is never sent to the frontend
+- Existing multi-source search remains available
+
 - Responsive search page for Android and desktop browsers
 - Bangla and English search queries
 - DuckDuckGo HTML and Bing RSS queried concurrently; Wikipedia is also queried for general topic searches; Google News RSS is added for explicit news searches
@@ -14,6 +19,7 @@ A lightweight, mobile-first Bangla/English web-search interface with a small Fas
 - Extractive snippet overview (not an AI-generated answer)
 - Search endpoint: `POST /api/search`
 - Health endpoint: `GET /api/health`
+- Agent stream endpoint: `POST /api/agent/stream` (requires `TINYFISH_API_KEY`)
 
 ## Run locally in Termux
 
