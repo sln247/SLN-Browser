@@ -84,3 +84,10 @@ The current repository has a FastAPI search endpoint, a requests/BeautifulSoup H
 - Direct URL tasks bypass topic relevance filtering.
 - Timeouts, body-size limits, redirect limits and concurrency limits are enforced.
 - Termux can start the default server without installing a heavyweight browser stack.
+
+
+## Implemented follow-up: persistent run history
+
+The lightweight SQLite store in `agent_store.py` records each Agent execution's task, status, timestamps and bounded JSON result. The API exposes recent history and individual run detail. It uses only the Python standard library to preserve Termux compatibility.
+
+This is a first persistence layer, not a full planner checkpoint system: interrupted runs are not resumed, no LLM provider is configured, and the HTTP browser still does not execute JavaScript. Those capabilities remain separate follow-up work and must be capability-tested before being advertised.
