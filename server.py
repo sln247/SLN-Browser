@@ -888,7 +888,7 @@ def _agent_run_execute(
             with _AGENT_CANCEL_LOCK:
                 pending = _AGENT_PENDING_ACTIONS.get(run_id)
                 pending_snapshot = dict(pending) if pending else None
-            # A transient history-store issue must not abort read-only browser work.
+            # A transient history-store issue must not abort bounded browser reads; approval requests fail closed separately.
             try:
                 update_run_progress(run_id, steps, pending_snapshot)
             except Exception:
