@@ -532,7 +532,6 @@ def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
         "note": "পরিকল্পনাটি তৈরি হয়েছে; autonomous multi-step execution পরবর্তী ধাপে যুক্ত হবে।"
     }
 
-@app.post("/api/agent/run")
 def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
     """Run a bounded, read-only task using SLN search and its HTML browser."""
     task = payload.task.strip()
