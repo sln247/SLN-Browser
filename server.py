@@ -5,6 +5,7 @@ from typing import Any
 from urllib.parse import quote_plus, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 import re
+from email.utils import parsedate_to_datetime
 
 import requests
 from bs4 import BeautifulSoup
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "0.3.3"
+APP_VERSION = "0.4.0"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -102,6 +103,15 @@ def search_duckduckgo(query: str, limit: int) -> list[dict[str, str]]:
             return results
     return []
 
+def parse_published_date(value: str | None) -> str:
+    if not value:
+        return ""
+    try:
+        return parsedate_to_datetime(value).isoformat()
+    except (TypeError, ValueError, OverflowError):
+        return ""
+
+
 def search_bing_rss(query: str, limit: int) -> list[dict[str, str]]:
     """Read Bing's public RSS search feed; availability and markup may change."""
     response = requests.get(
@@ -129,6 +139,7 @@ def search_bing_rss(query: str, limit: int) -> list[dict[str, str]]:
                 "url": url,
                 "snippet": snippet,
                 "source": "Bing RSS",
+                "published_at": parse_published_date(item.findtext("pubDate")),
             })
         if len(results) >= limit:
             break
@@ -161,7 +172,7 @@ def search_google_news_rss(query: str, limit: int) -> list[dict[str, str]]:
         url = (item.findtext("link") or "").strip()
         snippet = BeautifulSoup(item.findtext("description") or "", "html.parser").get_text(" ", strip=True)
         if title and url.startswith(("http://", "https://")):
-            results.append({"title": title, "url": url, "snippet": snippet, "source": "Google News RSS"})
+            results.append({"title": title, "url": url, "snippet": snippet, "source": "Google News RSS", "published_at": parse_published_date(item.findtext("pubDate"))})
         if len(results) >= limit:
             break
     return results
@@ -170,7 +181,7 @@ def search_google_news_rss(query: str, limit: int) -> list[dict[str, str]]:
 def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
     """Last-resort topic search using Wikimedia's public MediaWiki API."""
     headers = {
-        "User-Agent": "SLNBrowser/0.3.3 (personal learning project)",
+        "User-Agent": "SLNBrowser/0.4.0 (personal learning project)",
         "Accept-Language": "bn,en;q=0.8",
     }
     last_error: Exception | None = None
@@ -205,6 +216,7 @@ def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
                         match.get("snippet", ""), "html.parser"
                     ).get_text(" ", strip=True),
                     "source": f"Wikipedia ({language})",
+                    "published_at": "",
                 })
             if results:
                 return results
@@ -226,17 +238,20 @@ def merge_results(
     groups: list[list[dict[str, str]]], limit: int
 ) -> list[dict[str, str]]:
     merged: list[dict[str, str]] = []
-    seen: set[str] = set()
+    seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
     for group in groups:
         for item in group:
-            key = normalize_url(item["url"])
-            if key and key not in seen:
-                seen.add(key)
+            url_key = normalize_url(item["url"])
+            title_key = re.sub(r"[^\\w]+", "", item.get("title", "").lower())
+            if url_key and url_key not in seen_urls and title_key not in seen_titles:
+                seen_urls.add(url_key)
+                if title_key:
+                    seen_titles.add(title_key)
                 merged.append(item)
             if len(merged) >= limit:
                 return merged
     return merged
-
 
 
 def query_terms(query: str) -> list[str]:
