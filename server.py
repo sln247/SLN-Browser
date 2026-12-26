@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from browser_engine import get_session
+from browser_engine import close_session, get_session
 from agent_planner import build_agent_plan
 
 APP_VERSION = "0.7.0-dev"
@@ -541,6 +541,13 @@ def browser_click(payload: BrowserClickRequest) -> dict[str, Any]:
 @app.post("/api/browser/submit-form")
 def browser_submit_form(payload: BrowserFormRequest) -> dict[str, Any]:
     return get_session(payload.session_id).submit_form(payload.index, payload.fields)
+
+
+@app.delete("/api/browser/session/{session_id}")
+def browser_close_session(session_id: str) -> dict[str, Any]:
+    if not close_session(session_id):
+        raise HTTPException(status_code=404, detail="এই Browser session পাওয়া যায়নি।")
+    return {"closed": True, "session_id": session_id}
 
 
 @app.post("/api/agent/plan")
