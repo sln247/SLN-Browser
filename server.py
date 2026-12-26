@@ -810,7 +810,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
                                 search_query, candidate.get("title", ""), candidate.get("snippet", "")
                             )):
                         continue
-                    if query_is_english and candidate_host == "bn.wikipedia.org":
+                    if bool(re.search(r"[a-z]", search_query.lower())) and candidate_host == "bn.wikipedia.org":
                         continue
                     if candidate_host.endswith("wikipedia.org") and candidate_host in attempted_hosts:
                         continue
