@@ -33,7 +33,10 @@ class BrowserBackend(Protocol):
 
     def inspect_form_submit(self, session_id: str, selector: str) -> dict[str, Any]: ...
 
-    def submit_form(self, session_id: str, selector: str, confirmed: bool) -> dict[str, Any]: ...
+    def submit_form(
+        self, session_id: str, selector: str, confirmed: bool,
+        expected_details: dict[str, Any],
+    ) -> dict[str, Any]: ...
 
     def close_session(self, session_id: str) -> bool: ...
 
@@ -59,7 +62,10 @@ class LocalHTTPBrowserBackend:
     def inspect_form_submit(self, session_id: str, selector: str) -> dict[str, Any]:
         raise HTTPException(400, "SLN Local HTTP browser interactive form submit সমর্থন করে না।")
 
-    def submit_form(self, session_id: str, selector: str, confirmed: bool) -> dict[str, Any]:
+    def submit_form(
+        self, session_id: str, selector: str, confirmed: bool,
+        expected_details: dict[str, Any],
+    ) -> dict[str, Any]:
         raise HTTPException(400, "SLN Local HTTP browser interactive form submit সমর্থন করে না।")
 
     def close_session(self, session_id: str) -> bool:
@@ -99,10 +105,14 @@ class PlaywrightCDPBrowserBackend:
         )
 
     def submit_form(
-        self, session_id: str, selector: str, confirmed: bool
+        self, session_id: str, selector: str, confirmed: bool,
+        expected_details: dict[str, Any],
     ) -> dict[str, Any]:
         return run_browser_coroutine(
-            submit_form_interactive(session_id, selector, confirmed=confirmed),
+            submit_form_interactive(
+                session_id, selector, confirmed=confirmed,
+                expected_details=expected_details,
+            ),
             timeout=45,
         )
 
