@@ -115,7 +115,7 @@
     </section>
     <section id="agentPage" class="page-view">
       <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Agent</h2></div>
-      <div class="coming" style="margin-bottom:14px"><strong>আপনার কাজ লিখুন</strong><p>যেমন: https://example.com খুলে পেজটির বিষয়বস্তু সংক্ষেপ করো। অথবা কোনো বিষয় লিখুন—SLN সার্চ করে সর্বোচ্চ ৩টি পাবলিক ওয়েবপেজ পড়বে।</p></div>
+      <div class="coming" style="margin-bottom:14px"><strong>আপনার কাজ লিখুন</strong><p>যেমন: https://example.com খুলে পেজটির বিষয়বস্তু সংক্ষেপ করো। অথবা কোনো বিষয় লিখুন—SLN প্রয়োজন অনুযায়ী একাধিক পাবলিক ওয়েবপেজ পড়বে, তথ্য মিলিয়ে দেখবে এবং সূত্রসহ ফলাফল দেবে।</p></div>
       <form id="agentTaskForm">
         <textarea id="agentTask" rows="3" maxlength="1000" required placeholder="আপনি কী কাজ করতে চান?"></textarea>
         <button id="agentRunButton" type="submit">▶ কাজ শুরু করুন</button>
@@ -123,7 +123,7 @@
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
-      <p style="font-size:12px;color:var(--muted);line-height:1.6">সীমাবদ্ধতা: এটি প্রাথমিক নিয়মভিত্তিক Agent। সর্বোচ্চ ৩টি পেজ পড়তে পারে; JavaScript চালায় না, লগইন বা ফর্ম জমা দেয় না এবং কোনো পরিবর্তনকারী কাজ করে না।</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">কাজের সীমা: সাধারণ প্রশ্নে সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি; নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করবে। সরাসরি URL দিলে সেই পেজটিই পড়বে। এটি এখনো নিয়মভিত্তিক Agent; JavaScript চালায় না, লগইন বা পরিবর্তনকারী কাজ করে না।</p>
     </section>
     <section id="researchPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Research</h2></div><div class="coming"><strong>Research Workspace — পরিকল্পিত</strong><p>একাধিক ওয়েবসাইট থেকে তথ্য সংগ্রহ, উৎস যাচাই, নোট ও citation-সহ রিপোর্ট তৈরির জায়গা।</p></div></section>
     <section id="extractPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Data Extractor</h2></div><div class="coming"><strong>Data Extraction — পরিকল্পিত</strong><p>ওয়েবপেজ থেকে টেবিল, লিংক, লেখা ও কাঠামোবদ্ধ তথ্য সংগ্রহের টুল।</p></div></section>
