@@ -271,7 +271,7 @@ def query_terms(query: str) -> list[str]:
     # alone. Include the full Bengali block so words such as "অর্থনৈতিক"
     # remain intact instead of becoming fragments.
     ignored = {
-        "কি", "কেন", "কিভাবে", "কীভাবে", "কবে", "কোথায়", "কোথায়",
+        "কি", "কেন", "কিভাবে", "কীভাবে", "কবে", "কোথায়", "কোথায়", "অবস্থা",
         "হবে", "হয়", "হয়", "পারবে", "পারে", "করবে", "করেছে",
         "নিয়ে", "নিয়ে", "এবং", "অথবা", "করো", "করুন", "দাও",
         "the", "is", "are", "was", "were", "a", "an", "and", "or",
