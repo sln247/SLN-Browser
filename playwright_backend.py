@@ -185,7 +185,7 @@ async def is_sensitive_field(metadata: dict[str, Any]) -> bool:
         return True
     label = " ".join(
         str(metadata.get(key, ""))
-        for key in ("name", "aria_label", "placeholder", "title", "labels", "text")
+        for key in ("name", "aria_label", "placeholder", "title", "label", "labels", "text")
     )
     return bool(SENSITIVE_FIELD_WORDS.search(label))
 
