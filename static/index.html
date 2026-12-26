@@ -48,6 +48,19 @@
     <section id="history" aria-label="সাম্প্রতিক সার্চ"></section>
     <section id="summary" aria-live="polite"></section>
     <section id="results" aria-label="Search results"></section>
+
+    <section id="agentPanel" style="margin-top:34px;padding:18px;border:1px solid var(--line);border-radius:18px;background:#111c2e">
+      <h2 style="margin:0 0 8px;font-size:20px;color:#8be8ca">SLN Agent Browser · পরীক্ষামূলক</h2>
+      <p style="margin:0 0 12px;color:var(--muted);font-size:13px">সরাসরি কোনো পাবলিক ওয়েবপেজ খুলে তার লেখা ও লিংক পড়ুন। এটি প্রাথমিক HTML ইঞ্জিন; JavaScript চালায় না।</p>
+      <form id="browserForm" style="box-shadow:none;margin:0">
+        <input id="browserUrl" type="url" placeholder="https://example.com" required>
+        <button id="browserOpen" type="submit">ওপেন</button>
+      </form>
+      <div id="browserStatus" role="status" style="color:var(--muted);margin:12px 2px"></div>
+      <h3 id="browserTitle" style="font-size:17px;overflow-wrap:anywhere"></h3>
+      <pre id="browserText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;color:#d1dae7;font:14px/1.6 inherit"></pre>
+      <div id="browserLinks"></div>
+    </section>
     <footer>SLN Browser · Multi-source search · v0.5.0</footer>
   </main>
 
@@ -93,6 +106,60 @@
     }
     renderHistory();
 
+
+    const browserForm = document.getElementById("browserForm");
+    const browserUrl = document.getElementById("browserUrl");
+    const browserStatus = document.getElementById("browserStatus");
+    const browserTitle = document.getElementById("browserTitle");
+    const browserText = document.getElementById("browserText");
+    const browserLinks = document.getElementById("browserLinks");
+    let browserSessionId = null;
+
+    async function showBrowserPage(data) {
+      browserSessionId = data.session_id;
+      browserStatus.textContent = "পেজ লোড হয়েছে · " + data.engine;
+      browserTitle.textContent = data.title + " — " + data.url;
+      browserText.textContent = data.text || "পেজে পাঠ্য পাওয়া যায়নি।";
+      browserLinks.replaceChildren();
+      if (data.links && data.links.length) {
+        const heading = document.createElement("h3");
+        heading.textContent = "পেজের লিংক (" + data.links.length + ")";
+        browserLinks.append(heading);
+        for (const item of data.links) {
+          const link = document.createElement("button");
+          link.type = "button";
+          link.textContent = item.index + ". " + item.text;
+          link.style.cssText = "display:block;width:100%;text-align:left;margin:5px 0;padding:10px;background:var(--panel);color:#8be8ca;border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere";
+          link.addEventListener("click", async () => {
+            browserStatus.textContent = "লিংক খোলা হচ্ছে…";
+            try {
+              const response = await fetch("/api/browser/click", {
+                method:"POST", headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({session_id:browserSessionId,index:item.index})
+              });
+              const next = await response.json();
+              if (!response.ok) throw new Error(next.detail || "Link open failed");
+              await showBrowserPage(next);
+            } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
+          });
+          browserLinks.append(link);
+        }
+      }
+    }
+
+    browserForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      browserStatus.textContent = "ওয়েবপেজ খোলা হচ্ছে…";
+      try {
+        const response = await fetch("/api/browser/navigate", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({url:browserUrl.value.trim()})
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Navigation failed");
+        await showBrowserPage(data);
+      } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
+    });
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
