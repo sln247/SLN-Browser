@@ -42,44 +42,70 @@ def health() -> dict[str, str]:
     return {"status": "ok", "app": "SLN Browser", "version": APP_VERSION}
 
 
-def search_duckduckgo(query: str, limit: int) -> list[dict[str, str]]:
-    url = "https://html.duckduckgo.com/html/?q=" + quote_plus(query)
-    headers = {
-        "User-Agent": USER_AGENT,
-        "Accept-Language": "bn,en-US;q=0.9,en;q=0.8",
-    }
-    response = requests.get(url, headers=headers, timeout=12)
-    response.raise_for_status()
-    soup = BeautifulSoup(response.text, "html.parser")
+def _parse_duckduckgo_html(html: str, limit: int) -> list[dict[str, str]]:
+    soup = BeautifulSoup(html, "html.parser")
     page_text = soup.get_text(" ", strip=True).lower()
     if any(term in page_text for term in ("anomaly", "captcha", "automated")):
         return []
 
     results: list[dict[str, str]] = []
-    for item in soup.select(".result"):
-        link = item.select_one("a.result__a")
-        snippet = item.select_one(".result__snippet")
-        if not link:
-            continue
+    # The full HTML and Lite layouts use slightly different wrappers.
+    links = soup.select("a.result__a, a.result-link")
+    for link in links:
         href = link.get("href", "").strip()
         title = link.get_text(" ", strip=True)
-        if href.startswith(("http://", "https://")) and title:
-            results.append({
-                "title": title,
-                "url": href,
-                "snippet": snippet.get_text(" ", strip=True) if snippet else "",
-                "source": "DuckDuckGo",
-            })
+        if not href.startswith(("http://", "https://")) or not title:
+            continue
+        container = link.find_parent(class_="result") or link.find_parent("tr")
+        snippet_node = (
+            container.select_one(".result__snippet, .result-snippet")
+            if container else None
+        )
+        if not snippet_node:
+            # Lite sometimes places the snippet in the following table row.
+            next_row = link.find_parent("tr")
+            if next_row:
+                next_row = next_row.find_next_sibling("tr")
+                if next_row:
+                    snippet_node = next_row.select_one(".result-snippet")
+        results.append({
+            "title": title,
+            "url": href,
+            "snippet": snippet_node.get_text(" ", strip=True) if snippet_node else "",
+            "source": "DuckDuckGo",
+        })
         if len(results) >= limit:
             break
     return results
 
 
+def search_duckduckgo(query: str, limit: int) -> list[dict[str, str]]:
+    """Try DuckDuckGo HTML, then its simpler Lite layout."""
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept-Language": "bn,en-US;q=0.9,en;q=0.8",
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+    endpoints = (
+        "https://html.duckduckgo.com/html/",
+        "https://lite.duckduckgo.com/lite/",
+    )
+    for endpoint in endpoints:
+        response = requests.post(
+            endpoint, data={"q": query, "kl": "wt-wt"},
+            headers=headers, timeout=12,
+        )
+        response.raise_for_status()
+        results = _parse_duckduckgo_html(response.text, limit)
+        if results:
+            return results
+    return []
+
 def search_bing_rss(query: str, limit: int) -> list[dict[str, str]]:
     """Read Bing's public RSS search feed; availability and markup may change."""
     response = requests.get(
         "https://www.bing.com/search",
-        params={"q": query, "format": "rss", "count": limit},
+        params={"q": query, "format": "rss", "mkt": "en-US", "setlang": "en-US"},
         headers={
             "User-Agent": USER_AGENT,
             "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.8",
