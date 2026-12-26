@@ -288,9 +288,8 @@ class InteractiveBrowserSession:
                             let selector = '';
                             if (el.id) {
                                 selector = '#' + CSS.escape(el.id);
-                            } else if (name) {
-                                const escapedName = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-                                selector = tag + '[name="' + escapedName + '"]';
+                            } else if (name && /^[a-zA-Z0-9_-]+$/.test(name)) {
+                                selector = tag + '[name="' + name + '"]';
                             } else {
                                 const parts = [];
                                 let node = el;
