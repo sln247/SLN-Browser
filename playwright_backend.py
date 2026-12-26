@@ -29,7 +29,6 @@ SESSION_TTL_SECONDS = 30 * 60
 MAX_SELECTOR_LENGTH = 512
 MAX_INPUT_LENGTH = 4_000
 MAX_PAGE_TEXT_LENGTH = 18_000
-MAX_LINKS = 60
 MAX_SCREENSHOT_BYTES = 2_000_000
 NAVIGATION_TIMEOUT_MS = 25_000
 ACTION_TIMEOUT_MS = 10_000
@@ -43,6 +42,7 @@ _playwright_manager: Any = None
 _browser: Any = None
 _sessions: dict[str, "InteractiveBrowserSession"] = {}
 _sessions_lock = asyncio.Lock()
+_browser_lock = asyncio.Lock()
 
 
 def interactive_browser_status() -> dict[str, Any]:
@@ -131,39 +131,38 @@ async def _guard_route(route: Any) -> None:
 
 async def _get_browser() -> Any:
     global _playwright_manager, _browser
-    endpoint = os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip()
-    if not endpoint:
-        raise HTTPException(503, "Interactive browser চালু নেই: CDP endpoint কনফিগার করা হয়নি।")
-    if async_playwright is None:
-        raise HTTPException(503, "Interactive browser চালু নেই: optional Playwright package ইনস্টল করা হয়নি।")
-    if _browser is not None:
-        try:
-            if _browser.is_connected():
-                return _browser
-        except Exception:
-            _browser = None
-    try:
-        _playwright_manager = async_playwright()
-        playwright = await _playwright_manager.start()
-        _browser = await playwright.chromium.connect_over_cdp(endpoint, timeout=10_000)
-        return _browser
-    except Exception as exc:
-        if _playwright_manager is not None:
+    async with _browser_lock:
+        endpoint = os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip()
+        if not endpoint:
+            raise HTTPException(503, "Interactive browser চালু নেই: CDP endpoint কনফিগার করা হয়নি।")
+        if async_playwright is None:
+            raise HTTPException(503, "Interactive browser চালু নেই: optional Playwright package ইনস্টল করা হয়নি।")
+        if _browser is not None:
             try:
-                await _playwright_manager.stop()
+                if _browser.is_connected():
+                    return _browser
             except Exception:
-                pass
-        _playwright_manager = None
-        _browser = None
-        raise HTTPException(503, "Interactive browser-এর CDP সংযোগ স্থাপন করা যায়নি।") from exc
-
+                _browser = None
+        try:
+            _playwright_manager = async_playwright()
+            playwright = await _playwright_manager.start()
+            _browser = await playwright.chromium.connect_over_cdp(endpoint, timeout=10_000)
+            return _browser
+        except Exception as exc:
+            if _playwright_manager is not None:
+                try:
+                    await _playwright_manager.stop()
+                except Exception:
+                    pass
+            _playwright_manager = None
+            _browser = None
+            raise HTTPException(503, "Interactive browser-এর CDP সংযোগ স্থাপন করা যায়নি।") from exc
 
 @dataclass
 class InteractiveBrowserSession:
     id: str
     context: Any
     page: Any
-    created_at: float = field(default_factory=time.monotonic)
     last_used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -184,6 +183,10 @@ class InteractiveBrowserSession:
             )
         except PlaywrightTimeoutError as exc:
             raise HTTPException(504, "পেজের তথ্য পড়তে সময়সীমা অতিক্রম করেছে।") from exc
+        except Exception as exc:
+            raise HTTPException(502, "পেজের তথ্য সংগ্রহ করা যায়নি।") from exc
+        if not isinstance(page_data, dict):
+            raise HTTPException(502, "পেজের তথ্যের কাঠামো সঠিক নয়।")
         links = [
             {"index": index, "text": item["text"] or item["url"], "url": item["url"]}
             for index, item in enumerate(page_data.get("links", []))
@@ -240,6 +243,7 @@ async def create_interactive_session(url: str) -> dict[str, Any]:
         await _expire_sessions_locked()
         if len(_sessions) >= MAX_SESSIONS:
             raise HTTPException(429, "একসঙ্গে সর্বোচ্চ ৪টি interactive browser session চালানো যাবে।")
+        context = None
         try:
             context = await browser.new_context(accept_downloads=False)
             page = await context.new_page()
@@ -247,6 +251,11 @@ async def create_interactive_session(url: str) -> dict[str, Any]:
             page.set_default_navigation_timeout(NAVIGATION_TIMEOUT_MS)
             await page.route("**/*", _guard_route)
         except Exception as exc:
+            if context is not None:
+                try:
+                    await context.close()
+                except Exception:
+                    pass
             raise HTTPException(503, "নতুন browser context তৈরি করা যায়নি।") from exc
         session = InteractiveBrowserSession(uuid.uuid4().hex, context, page)
         _sessions[session.id] = session
@@ -401,10 +410,11 @@ async def shutdown_interactive_browser() -> None:
                 await session.context.close()
         except Exception:
             pass
-    if _playwright_manager is not None:
-        try:
-            await _playwright_manager.stop()
-        except Exception:
-            pass
-    _playwright_manager = None
-    _browser = None
+    async with _browser_lock:
+        if _playwright_manager is not None:
+            try:
+                await _playwright_manager.stop()
+            except Exception:
+                pass
+        _playwright_manager = None
+        _browser = None
