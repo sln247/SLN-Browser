@@ -613,7 +613,8 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         if isinstance(last_error, HTTPException):
             reason = str(last_error.detail)
         elif last_error is not None:
-            reason = type(last_error).__name__
+            status_code = getattr(getattr(last_error, "response", None), "status_code", None)
+            reason = f"HTTP {status_code}" if status_code else type(last_error).__name__
         else:
             reason = "UnknownError"
         return {"kind": "failed", "url": original_url, "reason": reason}
@@ -665,7 +666,12 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         return {
             "task": task, "planner": "SLN Rule Agent v0.2", "status": agent_run_status(0, len(errors), target_pages),
             "steps": steps, "findings": [], "errors": errors,
-            "note": "কোনো ওয়েবপেজ পড়া যায়নি। এটি read-only HTML agent; JavaScript চালায় না।"
+            "note": (
+                "সার্চে পাওয়া ফলাফলের শিরোনাম/সারাংশে কাজের বিষয়ের সঙ্গে মিল পাওয়া যায়নি; "
+                "তাই সম্পর্কহীন পেজ খোলা হয়নি।"
+                if not candidates else
+                "প্রাসঙ্গিক মনে হওয়া কোনো ওয়েবপেজ পড়া যায়নি। এটি read-only HTML agent; JavaScript চালায় না।"
+            )
         }
 
     return {
