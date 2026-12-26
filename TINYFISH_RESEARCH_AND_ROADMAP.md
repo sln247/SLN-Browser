@@ -11,7 +11,8 @@ TinyFish is a collection of web-access primitives and higher-level agent product
 
 | TinyFish product | Publicly documented responsibility | Public API surface |
 |---|---|---|
-| Mako | Web-native model for live workflows | Hosted model/product; no public source code for the hosted model is implied |\n| TinySearch | Ranked web search results with URLs and snippets | TinySearch API (base host: `api.search.tinyfish.ai`) |
+| Mako | Web-native model for live workflows | Hosted model/product; no public source code for the hosted model is implied |
+| TinySearch | Ranked web search results with URLs and snippets | TinySearch API (base host: `api.search.tinyfish.ai`) |
 | TinyFetch | Fetch a URL and return cleaned Markdown, HTML or JSON, including rendered pages | TinyFetch API (base host: `api.fetch.tinyfish.ai`) |
 | TinyBrowser | Managed cloud Chromium session controlled through CDP | Session API + CDP WebSocket (see official reference; exact route is versioned) |
 | TinyAgent | Natural-language goal execution with browser navigation and actions | `POST https://agent.tinyfish.ai/v1/automation/run`, `run-async`, `run-sse`, `run-batch` |
