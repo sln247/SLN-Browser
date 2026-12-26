@@ -1,7 +1,7 @@
-"""Optional OpenAI Agents SDK synthesis for SLN Browser.
+"""Optional OpenAI/Gemini source-grounded answer synthesis for SLN Browser.
 
-The core browser/search stack stays dependency-light. Install the optional SDK
-from requirements-agent.txt and set OPENAI_API_KEY to enable model synthesis.
+The core browser/search stack stays dependency-light. Provider credentials are
+read only from the server environment; deterministic synthesis remains available.
 """
 from __future__ import annotations
 
