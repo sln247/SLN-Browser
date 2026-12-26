@@ -245,7 +245,57 @@ class InteractiveBrowserSession:
                             text: (a.innerText || a.getAttribute('aria-label') || a.href || '').trim().slice(0, 300),
                             url: a.href
                         }))
-                        .filter((a) => /^https?:/i.test(a.url))
+                        .filter((a) => /^https?:/i.test(a.url)),
+                    fields: Array.from(document.querySelectorAll('input, textarea, [contenteditable="true"]'))
+                        .filter((el) => {
+                            const type = String(el.getAttribute('type') || '').toLowerCase();
+                            const style = window.getComputedStyle(el);
+                            const rect = el.getBoundingClientRect();
+                            return !['password', 'hidden', 'submit', 'button', 'file', 'checkbox', 'radio', 'image'].includes(type)
+                                && style.display !== 'none'
+                                && style.visibility !== 'hidden'
+                                && rect.width > 0
+                                && rect.height > 0;
+                        })
+                        .slice(0, 30)
+                        .map((el) => {
+                            const tag = el.tagName.toLowerCase();
+                            const name = el.getAttribute('name') || '';
+                            let selector = '';
+                            if (el.id) {
+                                selector = '#' + CSS.escape(el.id);
+                            } else if (name) {
+                                const escapedName = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                                selector = tag + '[name="' + escapedName + '"]';
+                            } else {
+                                const parts = [];
+                                let node = el;
+                                while (node && node.nodeType === 1 && node !== document.body) {
+                                    let part = node.tagName.toLowerCase();
+                                    const siblings = node.parentElement
+                                        ? Array.from(node.parentElement.children).filter((s) => s.tagName === node.tagName)
+                                        : [];
+                                    if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')';
+                                    parts.unshift(part);
+                                    if (node.id) {
+                                        parts[0] = '#' + CSS.escape(node.id);
+                                        break;
+                                    }
+                                    node = node.parentElement;
+                                }
+                                selector = parts.join(' > ');
+                            }
+                            return {
+                                selector: selector.slice(0, 512),
+                                tag,
+                                type: String(el.getAttribute('type') || '').slice(0, 30),
+                                name: name.slice(0, 100),
+                                placeholder: String(el.getAttribute('placeholder') || '').slice(0, 160),
+                                aria_label: String(el.getAttribute('aria-label') || '').slice(0, 160),
+                                label: Array.from(el.labels || []).map((label) => (label.innerText || '').trim()).join(' ').slice(0, 160)
+                            };
+                        })
+                        .filter((field) => Boolean(field.selector))
                 })"""
             )
         except PlaywrightTimeoutError as exc:
@@ -266,6 +316,10 @@ class InteractiveBrowserSession:
             "title": str(page_data.get("title", ""))[:500],
             "text": str(page_data.get("text", ""))[:MAX_PAGE_TEXT_LENGTH],
             "links": links,
+            "fields": [
+                item for item in page_data.get("fields", [])
+                if isinstance(item, dict)
+            ][:30],
             "capabilities": interactive_browser_status()["capabilities"],
         }
 
