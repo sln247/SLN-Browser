@@ -607,6 +607,7 @@
           answerPanel.append(answerTitle, answerBody);
           runFindings.append(answerPanel);
         }
+        renderStructuredComparison(runFindings, data.structured_comparison);
         const findingsHeading = document.createElement("h3");
         findingsHeading.textContent = "সংগৃহীত উৎস (" + (data.findings || []).length + ")";
         runFindings.append(findingsHeading);
@@ -668,6 +669,35 @@
       const rows = [["Title","URL","Source","Text"], ...findings.map(x => [x.title,x.url,x.source,x.snippet])];
       return rows.map(row => row.map(quote).join(",")).join("\r\n");
     }
+    function renderStructuredComparison(container, comparison) {
+      if (!Array.isArray(comparison) || !comparison.length) return;
+      const section = workspaceNode("section", undefined, "result");
+      section.append(workspaceNode("strong", "তথ্য সংগ্রহ ও উৎসভিত্তিক তুলনা"));
+      comparison.forEach(field => {
+        const block = workspaceNode("div");
+        block.style.cssText = "margin-top:12px;padding-top:10px;border-top:1px solid var(--line)";
+        const statusLabel = field.status === "conflict" ? "উৎসে অমিল" : field.status === "not_found" ? "তথ্য পাওয়া যায়নি" : "উৎসগুলোতে মিলেছে";
+        block.append(workspaceNode("strong", (field.name || "তথ্যক্ষেত্র") + " · " + statusLabel));
+        if (field.status === "not_found") block.append(workspaceNode("p", "খোলা উৎসগুলোতে এই তথ্য পাওয়া যায়নি।"));
+        (field.values || []).forEach(item => {
+          const valueLine = workspaceNode("p", item.value || "—");
+          valueLine.style.cssText = "margin:7px 0 3px;color:#e6edf7";
+          block.append(valueLine);
+          if (item.evidence) {
+            const quote = workspaceNode("p", "“" + item.evidence + "”");
+            quote.style.cssText = "margin:3px 0;color:var(--muted);font-size:12px;line-height:1.5";
+            block.append(quote);
+          }
+          if (item.source_url) {
+            const source = workspaceNode("a", item.source_url, "workspace-source");
+            source.href = item.source_url; source.target = "_blank"; source.rel = "noopener noreferrer";
+            block.append(source);
+          }
+        });
+        section.append(block);
+      });
+      container.append(section);
+    }
     document.querySelectorAll(".workspace-form").forEach(workspaceForm => {
       workspaceForm.addEventListener("submit", async event => {
         event.preventDefault();
@@ -711,6 +741,7 @@
             answer.append(body);
             output.append(answer);
           }
+          renderStructuredComparison(output, data.structured_comparison);
           if (findings.length) {
             output.append(workspaceNode("h3", mode === "dataset" ? "Dataset উৎস" : mode === "extract" ? "সংগৃহীত ডেটা/উৎস" : "যাচাইকৃত উৎস"));
             findings.forEach(item => output.append(workspaceCard(item)));

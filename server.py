@@ -676,6 +676,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
                 "steps": hybrid_steps,
                 "findings": hybrid_result["findings"],
                 "answer": hybrid_result["answer"],
+                "structured_comparison": hybrid_result.get("structured_comparison"),
                 "agent_mode": hybrid_result["agent_mode"],
                 "limits": hybrid_result["limits"],
                 "errors": [],
