@@ -239,6 +239,7 @@
           <button id="browserClickButton" type="button">Click</button>
           <button id="browserScrollButton" type="button">Scroll ↓</button>
           <button id="browserScreenshotButton" type="button">Screenshot</button>
+          <button id="browserCloseButton" type="button">Close session</button>
         </div>
         <img id="browserScreenshot" alt="Interactive browser screenshot" hidden style="width:100%;height:auto;border:1px solid var(--line);border-radius:10px">
       </div>
@@ -463,12 +464,15 @@
 
     document.getElementById("browserFillButton").addEventListener("click", async () => {
       if (!browserSessionId) return;
+      const payload = {session_id:browserSessionId,selector:browserSelector.value,text:browserFillText.value,confirmed:false};
       try {
-        const data = await browserApi("/api/browser/interactive/type", {
-          session_id:browserSessionId,
-          selector:browserSelector.value,
-          text:browserFillText.value
-        });
+        let data;
+        try {
+          data = await browserApi("/api/browser/interactive/type", payload);
+        } catch (error) {
+          if (error.status !== 409 || !window.confirm(error.message + "\\nআপনি কি নিশ্চিতভাবে চালাতে চান?")) throw error;
+          data = await browserApi("/api/browser/interactive/type", {...payload,confirmed:true});
+        }
         await showBrowserPage(data);
         browserStatus.textContent = "Text field পূরণ হয়েছে; কোনো form submit করা হয়নি।";
       } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
@@ -504,6 +508,22 @@
         browserScreenshot.src = "data:" + data.mime_type + ";base64," + data.base64;
         browserScreenshot.hidden = false;
         browserStatus.textContent = "Screenshot নেওয়া হয়েছে।";
+      } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
+    });
+
+    document.getElementById("browserCloseButton").addEventListener("click", async () => {
+      if (!browserSessionId) return;
+      try {
+        const response = await fetch("/api/browser/interactive/session/" + encodeURIComponent(browserSessionId), {method:"DELETE"});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Session close failed");
+        browserSessionId = null;
+        browserInteractiveControls.hidden = true;
+        browserScreenshot.hidden = true;
+        browserTitle.textContent = "";
+        browserText.textContent = "";
+        browserLinks.replaceChildren();
+        browserStatus.textContent = "Interactive browser session বন্ধ হয়েছে।";
       } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
     });
 
