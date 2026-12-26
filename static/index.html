@@ -43,6 +43,8 @@
     </form>
 
     <div id="status" role="status" aria-live="polite">ওয়েবে খুঁজতে উপরের বক্সে লিখুন।</div>
+    <section id="history" aria-label="সাম্প্রতিক সার্চ"></section>
+    <section id="summary" aria-live="polite"></section>
     <section id="results" aria-label="Search results"></section>
     <footer>SLN Browser · Starter version 0.2.0</footer>
   </main>
@@ -53,6 +55,41 @@
     const button = document.getElementById("searchButton");
     const statusBox = document.getElementById("status");
     const resultsBox = document.getElementById("results");
+    const historyBox = document.getElementById("history");
+    const summaryBox = document.getElementById("summary");
+    const HISTORY_KEY = "sln-browser-search-history";
+
+    function readHistory() {
+      try {
+        const value = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+        return Array.isArray(value) ? value.filter(x => typeof x === "string").slice(0, 8) : [];
+      } catch { return []; }
+    }
+
+    function saveHistory(query) {
+      const next = [query, ...readHistory().filter(x => x !== query)].slice(0, 8);
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+      renderHistory();
+    }
+
+    function renderHistory() {
+      const items = readHistory();
+      historyBox.replaceChildren();
+      if (!items.length) return;
+      const heading = document.createElement("p");
+      heading.textContent = "সাম্প্রতিক সার্চ";
+      heading.style.color = "var(--muted)";
+      historyBox.append(heading);
+      for (const item of items) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.textContent = item;
+        chip.style.cssText = "margin:0 6px 8px 0;padding:8px 12px;border:1px solid var(--line);background:var(--panel);color:#dce8f5;border-radius:20px";
+        chip.addEventListener("click", () => { input.value = item; form.requestSubmit(); });
+        historyBox.append(chip);
+      }
+    }
+    renderHistory();
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -61,6 +98,8 @@
       button.disabled = true;
       statusBox.textContent = "খোঁজা হচ্ছে… / Searching…";
       resultsBox.replaceChildren();
+      summaryBox.replaceChildren();
+      saveHistory(q);
 
       try {
         const response = await fetch("/api/search", {
@@ -70,7 +109,22 @@
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Search failed");
-        statusBox.textContent = data.total_results + "টি ফলাফল পাওয়া গেছে।";
+        statusBox.textContent = data.total_results + "টি ফলাফল পাওয়া গেছে · উৎস: " + (data.provider || "Search");
+        if (data.summary) {
+          const panel = document.createElement("article");
+          panel.style.cssText = "margin:12px 0;padding:15px;border:1px solid var(--line);border-radius:15px;background:#14243a";
+          const heading = document.createElement("strong");
+          heading.textContent = "ফলাফলের সংক্ষিপ্ত ধারণা";
+          heading.style.color = "#8be8ca";
+          const note = document.createElement("small");
+          note.textContent = "উৎসের বিবরণ থেকে তৈরি; AI-উত্তর নয়";
+          note.style.cssText = "display:block;color:var(--muted);margin:5px 0 9px";
+          const body = document.createElement("p");
+          body.textContent = data.summary;
+          body.style.cssText = "margin:0;line-height:1.6;color:#d1dae7";
+          panel.append(heading, note, body);
+          summaryBox.append(panel);
+        }
         for (const item of data.results) {
           const link = document.createElement("a");
           link.className = "result";
