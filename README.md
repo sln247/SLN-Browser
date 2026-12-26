@@ -159,3 +159,8 @@ Call `POST /api/agent/tinyfish/run` with JSON:
 ```
 
 The endpoint returns the terminal result and a bounded list of progress events. It validates public HTTP/HTTPS URLs, keeps the API key server-side, applies request and response limits, and reports missing keys, credit errors, rate limits and timeouts. TinyFish usage is metered by the user's TinyFish account; live execution requires a valid key and available credits. In the AI Agent workspace, choose **TinyFish Cloud** to enter the target URL and run the natural-language goal; choose **SLN Local** to use the existing no-key workflow. Unit tests mock the HTTP response; a live API run requires the user's own TinyFish key.
+
+
+### TinyFish live progress
+
+The Agent workspace uses `POST /api/agent/tinyfish/stream` when TinyFish Cloud is selected. This endpoint proxies the official TinyAgent SSE stream to the browser, so STARTED, PROGRESS, HEARTBEAT, and COMPLETE events can be shown while the task is running. The original JSON endpoint `POST /api/agent/tinyfish/run` remains available for API clients that prefer a single final response. API keys remain server-side; no credentials are sent to the browser.
