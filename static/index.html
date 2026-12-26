@@ -375,6 +375,17 @@
           article.append(title, source, snippet);
           runFindings.append(article);
         }
+        if ((data.errors || []).length) {
+          const errorsHeading = document.createElement("h3");
+          errorsHeading.textContent = "উৎস পড়ার সমস্যা (" + data.errors.length + ")";
+          runFindings.append(errorsHeading);
+          for (const message of data.errors) {
+            const errorLine = document.createElement("p");
+            errorLine.textContent = message;
+            errorLine.style.cssText = "padding:8px 10px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:12px;overflow-wrap:anywhere";
+            runFindings.append(errorLine);
+          }
+        }
         const note = document.createElement("p");
         note.style.cssText = "color:var(--muted);font-size:12px;line-height:1.6";
         note.textContent = data.note || "";
