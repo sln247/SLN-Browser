@@ -45,9 +45,11 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(background.tasks[0].args[:2], (run_id, payload))
         self.assertIsInstance(background.tasks[0].args[2], threading.Event)
         with server._AGENT_CANCEL_LOCK:
+            self.assertIsInstance(server._AGENT_APPROVAL_EVENTS[run_id], threading.Event)
             server._AGENT_CANCEL_EVENTS.pop(run_id, None)
             server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
             server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+            server._AGENT_REJECTED_APPROVALS.discard(run_id)
 
     def test_background_worker_persists_terminal_result(self):
         from unittest.mock import patch
@@ -73,6 +75,7 @@ class AgentRouteTests(unittest.TestCase):
             self.assertNotIn("run-123", server._AGENT_CANCEL_EVENTS)
             self.assertNotIn("run-123", server._AGENT_APPROVAL_EVENTS)
             self.assertNotIn("run-123", server._AGENT_APPROVAL_DECISIONS)
+            self.assertNotIn("run-123", server._AGENT_REJECTED_APPROVALS)
 
     def test_background_worker_records_safe_failure(self):
         from fastapi import HTTPException
@@ -157,6 +160,7 @@ class AgentRouteTests(unittest.TestCase):
             server._AGENT_CANCEL_EVENTS.pop(new_id, None)
             server._AGENT_APPROVAL_EVENTS.pop(new_id, None)
             server._AGENT_APPROVAL_DECISIONS.pop(new_id, None)
+            server._AGENT_REJECTED_APPROVALS.discard(new_id)
 
     def test_agent_resume_rejects_completed_run(self):
         from fastapi import BackgroundTasks, HTTPException
