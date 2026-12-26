@@ -165,6 +165,71 @@ class AgentRouteTests(unittest.TestCase):
                 server.agent_resume("3" * 32, request, BackgroundTasks())
         self.assertEqual(caught.exception.status_code, 409)
 
+    def test_agent_approval_endpoint_is_registered(self):
+        routes = [
+            route for route in server.app.routes
+            if getattr(route, "path", None) == "/api/agent/history/{run_id}/approval"
+            and "POST" in getattr(route, "methods", set())
+        ]
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0].endpoint.__name__, "agent_approval")
+
+    def test_agent_approval_binds_decision_to_pending_request_id(self):
+        import threading
+        from unittest.mock import patch
+
+        run_id, request_id = "a" * 32, "b" * 32
+        approval_event = threading.Event()
+        cancel_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_APPROVAL_EVENTS[run_id] = approval_event
+            server._AGENT_CANCEL_EVENTS[run_id] = cancel_event
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": request_id}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                response = server.agent_approval(
+                    run_id,
+                    server.AgentApprovalRequest(request_id=request_id, decision="approve"),
+                )
+            self.assertEqual(response["status"], "approved")
+            self.assertTrue(approval_event.is_set())
+            self.assertTrue(server._AGENT_APPROVAL_DECISIONS[run_id])
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
+    def test_agent_approval_rejects_stale_request_id(self):
+        import threading
+        from fastapi import HTTPException
+        from unittest.mock import patch
+
+        run_id = "c" * 32
+        approval_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_APPROVAL_EVENTS[run_id] = approval_event
+            server._AGENT_CANCEL_EVENTS[run_id] = threading.Event()
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": "d" * 32}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                with self.assertRaises(HTTPException) as caught:
+                    server.agent_approval(
+                        run_id,
+                        server.AgentApprovalRequest(request_id="e" * 32, decision="approve"),
+                    )
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertFalse(approval_event.is_set())
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
     def test_agent_cancel_endpoint_is_registered(self):
         routes = [
             route for route in server.app.routes
