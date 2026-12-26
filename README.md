@@ -91,3 +91,15 @@ The read-only browser can extract text from public HTML, PDF, and DOCX URLs. PDF
 SLN keeps its HTTP search and browser engine as the execution and safety boundary. When the optional OpenAI Agents SDK is installed and `OPENAI_API_KEY` is configured on the server, the Agent can synthesize the collected page evidence into a source-grounded answer. Without the SDK or key, the existing rule-based workflow continues to work.
 
 Install the optional integration with `python -m pip install -r requirements-agent.txt`. Configure `OPENAI_API_KEY` and optionally `OPENAI_MODEL` through the server environment (the key is never sent to the browser UI). The current integration uses the SDK's Agent/Runner workflow for bounded evidence synthesis; it does not yet grant the model browser-control tools, login access, or permission to modify websites. Termux compatibility of the optional SDK has not been verified; the lightweight fallback remains available.
+
+
+### OpenAI API on Android / Termux
+
+The OpenAI Agents SDK is optional. If it cannot be installed (for example, when a native `jiter` wheel is unavailable on Android), SLN Browser can use the official OpenAI Responses REST API through the already-required `requests` package.
+
+Set these variables in the server environment (never in the browser frontend or repository):
+
+- `OPENAI_API_KEY` — required to enable OpenAI synthesis.
+- `OPENAI_MODEL` — optional model override; defaults to `gpt-6.3-astra`.
+
+The REST fallback sends only the task and bounded page evidence to `https://api.openai.com/v1/responses`, uses a 35-second request timeout, disables response storage, and falls back to the deterministic answer path on API/network errors. A working API key, model entitlement, network access, and billing are still required. The live API path must be tested with the user's own key; unit tests mock the HTTP response.
