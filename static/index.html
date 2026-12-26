@@ -27,17 +27,65 @@
     .result p { color:#d1dae7; margin:0; line-height:1.55; }
     footer { text-align:center; color:#71839b; font-size:13px; margin-top:42px; }
 
-    @media(max-width:480px) { main{padding:28px 15px} header{margin:26px 0} form{gap:4px} button{padding:0 14px} }
+
+    .topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    .brand-mini{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px}
+    .brand-mini .logo{width:38px;height:38px;border-radius:12px;font-size:19px}
+    .icon-btn{width:44px;height:44px;border:1px solid var(--line);background:var(--panel);color:#fff;border-radius:13px;font-size:23px;padding:0}
+    .home-hero{text-align:left;margin:12px 0 22px;padding:22px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(135deg,#172b42,#111c2e)}
+    .home-hero h1{font-size:clamp(26px,6vw,36px);margin:0 0 7px}
+    .feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+    .feature-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:126px;padding:16px;text-align:left;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:#f4f7fb}
+    .feature-card .feature-icon{font-size:24px;color:var(--accent)}
+    .feature-card strong{font-size:16px}
+    .feature-card small{font-size:12px;color:var(--muted);font-weight:400}
+    .page-view{display:none;margin-top:22px}
+    .page-view.active{display:block}
+    .page-head{display:flex;align-items:center;gap:12px;margin:8px 0 18px}
+    .back-btn{background:var(--panel);border:1px solid var(--line);color:#fff;padding:10px 13px}
+    .page-head h2{margin:0;font-size:22px}
+    .coming{padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--panel);line-height:1.65;color:#d1dae7}
+    .drawer-backdrop{display:none;position:fixed;inset:0;background:#0009;z-index:20}
+    .drawer-backdrop.open{display:block}
+    .drawer{position:absolute;right:0;top:0;height:100%;width:min(340px,88vw);overflow:auto;background:#101b2b;border-left:1px solid var(--line);padding:18px}
+    .drawer-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+    .menu-item{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;background:transparent;color:#eef5ff;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 4px}
+    .submenu{display:none;padding:4px 0 10px 20px}
+    .submenu.open{display:block}
+    .submenu button{display:block;width:100%;text-align:left;background:#17263a;color:#b9c9dc;border:1px solid var(--line);padding:10px;margin:5px 0;border-radius:9px}
+    @media(max-width:480px){.feature-grid{gap:9px}.feature-card{padding:13px;min-height:118px}}
+
+    @media(max-width:480px) { main{padding:18px 15px 30px} header{margin:18px 0} form{gap:4px} button{padding:0 14px} }
   </style>
 </head>
 <body>
   <main>
-    <header>
-      <div class="logo" aria-hidden="true">S</div>
-      <h1>SLN Browser</h1>
-      <p class="sub">বাংলা ও ইংরেজি সার্চ · DuckDuckGo + Bing RSS + Google News · Wikipedia fallback</p>
-    </header>
+    <div class="topbar">
+      <div class="brand-mini"><div class="logo" aria-hidden="true">S</div><span>SLN Browser</span></div>
+      <button class="icon-btn" id="menuOpen" type="button" aria-label="Open menu">☰</button>
+    </div>
 
+    <section id="homeView">
+      <div class="home-hero">
+        <h1>আপনার AI Browser</h1>
+        <p class="sub">সার্চ করুন, ওয়েব ব্রাউজ করুন, গবেষণা ও তথ্য সংগ্রহ করুন।</p>
+        <button type="button" onclick="openPage('search')">ওয়েবে সার্চ করুন →</button>
+      </div>
+      <h2 style="font-size:19px;margin:22px 2px 8px">Explore SLN Browser</h2>
+      <div class="feature-grid">
+        <button class="feature-card" data-page="agent"><span class="feature-icon">✦</span><strong>AI Agent</strong><small>কাজ দিন, ধাপে ধাপে সম্পন্ন করুন</small></button>
+        <button class="feature-card" data-page="search"><span class="feature-icon">⌕</span><strong>Web Search</strong><small>ওয়েবে তথ্য খুঁজুন</small></button>
+        <button class="feature-card" data-page="browser"><span class="feature-icon">◎</span><strong>Browser</strong><small>ওয়েবসাইট খুলুন ও ঘুরে দেখুন</small></button>
+        <button class="feature-card" data-page="research"><span class="feature-icon">⌘</span><strong>AI Research</strong><small>বিভিন্ন উৎস থেকে গবেষণা</small></button>
+        <button class="feature-card" data-page="extract"><span class="feature-icon">▤</span><strong>Data Extractor</strong><small>ওয়েবপেজ থেকে তথ্য সংগ্রহ</small></button>
+        <button class="feature-card" data-page="compare"><span class="feature-icon">⇄</span><strong>Compare</strong><small>তথ্য ও পণ্যের তুলনা</small></button>
+        <button class="feature-card" data-page="monitor"><span class="feature-icon">◷</span><strong>Monitor</strong><small>ওয়েবসাইট পরিবর্তন পর্যবেক্ষণ</small></button>
+        <button class="feature-card" data-page="dataset"><span class="feature-icon">▦</span><strong>Dataset Builder</strong><small>তথ্য সাজিয়ে ডেটাসেট তৈরি</small></button>
+      </div>
+    </section>
+
+    <section id="searchPage" class="page-view">
+      <div class="page-head"><button class="back-btn" type="button" data-home>←</button><h2>Web Search</h2></div>
     <form id="searchForm">
       <input id="query" type="search" placeholder="কী খুঁজতে চান? / Search the web..." autocomplete="off" required maxlength="300">
       <button id="searchButton" type="submit">খুঁজুন</button>
@@ -49,6 +97,9 @@
     <section id="summary" aria-live="polite"></section>
     <section id="results" aria-label="Search results"></section>
 
+    </section>
+    <section id="browserPage" class="page-view">
+      <div class="page-head"><button class="back-btn" type="button" data-home>←</button><h2>Browser</h2></div>
     <section id="agentPanel" style="margin-top:34px;padding:18px;border:1px solid var(--line);border-radius:18px;background:#111c2e">
       <h2 style="margin:0 0 8px;font-size:20px;color:#8be8ca">SLN Agent Browser · পরীক্ষামূলক</h2>
       <p style="margin:0 0 12px;color:var(--muted);font-size:13px">সরাসরি কোনো পাবলিক ওয়েবপেজ খুলে তার লেখা ও লিংক পড়ুন। এটি প্রাথমিক HTML ইঞ্জিন; JavaScript চালায় না।</p>
@@ -61,6 +112,28 @@
       <pre id="browserText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;color:#d1dae7;font:14px/1.6 inherit"></pre>
       <div id="browserLinks"></div>
     </section>
+    </section>
+    <section id="agentPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Agent</h2></div><div class="coming"><strong>AI Agent Core — পরিকল্পিত</strong><p>এখানে Natural-language task, Planner, task progress, browser actions ও task history থাকবে। বর্তমান সংস্করণে স্বয়ংক্রিয় বহু-ধাপের কাজ এখনো চালু হয়নি।</p></div></section>
+    <section id="researchPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Research</h2></div><div class="coming"><strong>Research Workspace — পরিকল্পিত</strong><p>একাধিক ওয়েবসাইট থেকে তথ্য সংগ্রহ, উৎস যাচাই, নোট ও citation-সহ রিপোর্ট তৈরির জায়গা।</p></div></section>
+    <section id="extractPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Data Extractor</h2></div><div class="coming"><strong>Data Extraction — পরিকল্পিত</strong><p>ওয়েবপেজ থেকে টেবিল, লিংক, লেখা ও কাঠামোবদ্ধ তথ্য সংগ্রহের টুল।</p></div></section>
+    <section id="comparePage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Compare</h2></div><div class="coming"><strong>Comparison Workspace — পরিকল্পিত</strong><p>একাধিক উৎসের তথ্য পাশাপাশি সাজিয়ে তুলনা করার সুবিধা।</p></div></section>
+    <section id="monitorPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Monitor</h2></div><div class="coming"><strong>Website Monitor — পরিকল্পিত</strong><p>নির্বাচিত ওয়েবপেজের পরিবর্তন পর্যবেক্ষণ ও নোটিফিকেশনের ব্যবস্থা।</p></div></section>
+    <section id="datasetPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Dataset Builder</h2></div><div class="coming"><strong>Dataset Builder — পরিকল্পিত</strong><p>সংগৃহীত ওয়েব ডেটা পরিষ্কার করে CSV/JSON আকারে সাজানোর workspace।</p></div></section>
+    <div class="drawer-backdrop" id="drawerBackdrop">
+      <nav class="drawer" aria-label="Main menu">
+        <div class="drawer-head"><strong>SLN Browser Menu</strong><button class="icon-btn" id="menuClose" type="button">×</button></div>
+        <button class="menu-item" data-page="home">⌂ Home</button>
+        <button class="menu-item" data-toggle="agentSub">✦ AI Agent <span>⌄</span></button><div class="submenu" id="agentSub"><button data-page="agent">Agent Workspace</button><button data-page="agent">Task Planner</button><button data-page="agent">Task History</button><button data-page="agent">Agent Settings</button></div>
+        <button class="menu-item" data-toggle="browserSub">◎ Browser <span>⌄</span></button><div class="submenu" id="browserSub"><button data-page="browser">Open Website</button><button data-page="browser">Browser Session</button><button data-page="browser">Downloads (planned)</button></div>
+        <button class="menu-item" data-toggle="searchSub">⌕ Search <span>⌄</span></button><div class="submenu" id="searchSub"><button data-page="search">Web Search</button><button data-page="search">News Search</button></div>
+        <button class="menu-item" data-page="research">⌘ Research</button>
+        <button class="menu-item" data-page="extract">▤ Data Extractor</button>
+        <button class="menu-item" data-page="compare">⇄ Compare</button>
+        <button class="menu-item" data-page="monitor">◷ Monitor</button>
+        <button class="menu-item" data-page="dataset">▦ Dataset Builder</button>
+        <button class="menu-item" data-page="home">⚙ Settings (planned)</button>
+      </nav>
+    </div>
     <footer>SLN Browser · Multi-source search + HTML Agent Browser · v0.6.0-dev</footer>
   </main>
 
@@ -234,6 +307,27 @@
         button.disabled = false;
       }
     });
+ 
+    const pageIds = ["home","search","browser","agent","research","extract","compare","monitor","dataset"];
+    function openPage(name) {
+      for (const id of pageIds) {
+        const node = document.getElementById(id === "home" ? "homeView" : id + "Page");
+        if (node) node.classList.toggle(id === name, true), node.classList.toggle("active", id !== "home" && id === name);
+      }
+      document.getElementById("homeView").style.display = name === "home" ? "block" : "none";
+      document.getElementById("searchPage").classList.toggle("active", name === "search");
+      document.getElementById("browserPage").classList.toggle("active", name === "browser");
+      document.getElementById("drawerBackdrop").classList.remove("open");
+      window.scrollTo({top:0,behavior:"smooth"});
+    }
+    document.querySelectorAll("[data-page]").forEach(el => el.addEventListener("click", () => openPage(el.dataset.page)));
+    document.querySelectorAll("[data-home]").forEach(el => el.addEventListener("click", () => openPage("home")));
+    document.querySelectorAll("[data-toggle]").forEach(el => el.addEventListener("click", () => document.getElementById(el.dataset.toggle).classList.toggle("open")));
+    document.getElementById("menuOpen").addEventListener("click", () => document.getElementById("drawerBackdrop").classList.add("open"));
+    document.getElementById("menuClose").addEventListener("click", () => document.getElementById("drawerBackdrop").classList.remove("open"));
+    document.getElementById("drawerBackdrop").addEventListener("click", e => { if (e.target.id === "drawerBackdrop") e.currentTarget.classList.remove("open"); });
+    openPage("home");
+
   </script>
 </body>
 </html>
