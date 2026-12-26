@@ -881,6 +881,22 @@ def _agent_run_execute_inner(
                 timeout=30,
             )
         return get_session(session_id).click(index)
+
+    def close_agent_page(page: dict[str, Any]) -> None:
+        if payload.browser_engine != "playwright_cdp":
+            return
+        session_id = page.get("session_id")
+        if not isinstance(session_id, str):
+            return
+        try:
+            run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+        except Exception:
+            pass
+        try:
+            interactive_sessions.remove(session_id)
+        except ValueError:
+            pass
+
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
     search_query = agent_search_query(task)
@@ -904,6 +920,13 @@ def _agent_run_execute_inner(
             hybrid_open,
             click_fn=click_agent_link,
         )
+        if hybrid_result is None and payload.browser_engine == "playwright_cdp":
+            for session_id in dict.fromkeys(interactive_sessions):
+                try:
+                    run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+                except Exception:
+                    pass
+            interactive_sessions.clear()
         if hybrid_result:
             hybrid_steps = [
                 {"action": "hybrid_planning", "status": "completed",
@@ -1043,6 +1066,7 @@ def _agent_run_execute_inner(
             variants.append(urlunsplit((parts.scheme, desktop_host, parts.path, parts.query, "")))
         last_error: Exception | None = None
         for candidate_url in dict.fromkeys(variants):
+            page: dict[str, Any] | None = None
             try:
                 page = open_agent_page(candidate_url)
                 text = " ".join(page.get("text", "").split())
@@ -1059,6 +1083,9 @@ def _agent_run_execute_inner(
                 }
             except (HTTPException, requests.RequestException, ValueError) as exc:
                 last_error = exc
+            finally:
+                if page is not None:
+                    close_agent_page(page)
         if isinstance(last_error, HTTPException):
             reason = str(last_error.detail)
         elif last_error is not None:
