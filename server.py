@@ -533,7 +533,7 @@ def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
     }
 
 @app.post("/api/agent/run")
-def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
+def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
     """Run a bounded, read-only task using SLN search and its HTML browser."""
     task = payload.task.strip()
     url_match = re.search(r"https?://[^\s]+", task)
@@ -696,3 +696,36 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         "errors": errors,
         "note": f"SLN নিজস্ব Search ও HTTP/HTML Browser দিয়ে {len(findings)}টি প্রাসঙ্গিক পাবলিক পেজ পড়েছে। অতিরিক্ত উৎসে {len(errors)}টি ত্রুটি হয়েছে। এটি এখনো LLM-চালিত নয়; কোনো ফর্ম জমা, লগইন বা পরিবর্তনকারী কাজ করেনি।"
     }
+
+
+# Persistent Agent run history (SQLite; standard library only).
+from agent_store import create_run, finish_run, list_runs, read_run
+
+
+@app.post("/api/agent/run")
+def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
+    run_id = create_run(payload.task.strip())
+    try:
+        result = _agent_run_execute(payload)
+    except HTTPException as exc:
+        finish_run(run_id, "failed", {"error": str(exc.detail)})
+        raise
+    except Exception as exc:
+        finish_run(run_id, "failed", {"error": type(exc).__name__})
+        raise HTTPException(status_code=500, detail="Agent কাজটি সম্পন্ন করতে পারেনি।") from exc
+    finish_run(run_id, result.get("status", "failed"), result)
+    return {**result, "run_id": run_id}
+
+
+@app.get("/api/agent/history")
+def agent_history(limit: int = 20) -> dict[str, Any]:
+    safe_limit = max(1, min(limit, 50))
+    return {"runs": list_runs(safe_limit)}
+
+
+@app.get("/api/agent/history/{run_id}")
+def agent_history_detail(run_id: str) -> dict[str, Any]:
+    record = read_run(run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="এই Agent run পাওয়া যায়নি।")
+    return record
