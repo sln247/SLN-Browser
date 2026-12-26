@@ -900,7 +900,7 @@ def _agent_run_execute(
         try:
             return _agent_run_execute_inner(
                 payload, agent_sessions, browser_backend, progress_hook,
-                cancel_event, resume_findings, approval_enabled,
+                cancel_event, resume_findings, approval_enabled, run_id,
             )
         except AgentRunCancelled as exc:
             cancelled_steps = exc.steps + [{
@@ -935,6 +935,7 @@ def _agent_run_execute_inner(
     cancel_event: threading.Event | None = None,
     resume_findings: list[dict[str, str]] | None = None,
     approval_enabled: bool = False,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Run a bounded task; any form submission pauses for explicit user approval."""
     task = payload.task.strip()
