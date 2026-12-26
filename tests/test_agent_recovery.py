@@ -82,7 +82,7 @@ class AgentRecoveryTests(unittest.TestCase):
             }
             result = _agent_run_execute(AgentPlanRequest(task="Retrospective Cohort Study"))
 
-        self.assertEqual(len(result["findings"]), 5)
+        self.assertEqual(len(result["findings"]), 5, result)
         self.assertEqual(mocked_search.call_count, 1)
         self.assertFalse(any(step["action"] == "search_retry" for step in result["steps"]))
 
