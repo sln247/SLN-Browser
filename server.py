@@ -420,7 +420,7 @@ def browser_submit_form(payload: BrowserFormRequest) -> dict[str, Any]:
 def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
     """A transparent rule-based first planner; no LLM is implied."""
     task = payload.task.strip()
-    url_match = re.search(r"https?://[^\\s]+", task)
+    url_match = re.search(r"https?://[^\s]+", task)
     if url_match:
         target = url_match.group(0).rstrip(".,)")
         return {
