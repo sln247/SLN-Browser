@@ -25,6 +25,8 @@ from playwright_backend import (
     screenshot_interactive,
     scroll_interactive,
     shutdown_interactive_browser,
+    run_browser_coroutine,
+    stop_browser_loop,
 )
 
 APP_VERSION = "0.7.0-dev"
@@ -634,71 +636,83 @@ def browser_capabilities() -> dict[str, Any]:
 
 
 @app.post("/api/browser/interactive/navigate")
-async def browser_interactive_navigate(
+def browser_interactive_navigate(
     payload: InteractiveBrowserNavigateRequest,
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return await create_interactive_session(payload.url)
+    return run_browser_coroutine(create_interactive_session(payload.url), timeout=45)
 
 
 @app.post("/api/browser/interactive/click")
-async def browser_interactive_click(
+def browser_interactive_click(
     payload: InteractiveBrowserClickRequest,
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return await click_interactive(
-        payload.session_id,
-        selector=payload.selector,
-        index=payload.index,
-        confirmed=payload.confirmed,
+    return run_browser_coroutine(
+        click_interactive(
+            payload.session_id,
+            selector=payload.selector,
+            index=payload.index,
+            confirmed=payload.confirmed,
+        ),
+        timeout=30,
     )
 
 
 @app.post("/api/browser/interactive/type")
-async def browser_interactive_type(
+def browser_interactive_type(
     payload: InteractiveBrowserFillRequest,
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return await fill_interactive(
-        payload.session_id,
-        payload.selector,
-        payload.text,
-        confirmed=payload.confirmed,
+    return run_browser_coroutine(
+        fill_interactive(
+            payload.session_id,
+            payload.selector,
+            payload.text,
+            confirmed=payload.confirmed,
+        ),
+        timeout=30,
     )
 
 
 @app.post("/api/browser/interactive/scroll")
-async def browser_interactive_scroll(
+def browser_interactive_scroll(
     payload: InteractiveBrowserScrollRequest,
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return await scroll_interactive(payload.session_id, payload.delta_y)
+    return run_browser_coroutine(
+        scroll_interactive(payload.session_id, payload.delta_y),
+        timeout=30,
+    )
 
 
 @app.post("/api/browser/interactive/screenshot")
-async def browser_interactive_screenshot(
+def browser_interactive_screenshot(
     payload: InteractiveBrowserSessionRequest,
     request: Request,
 ) -> dict[str, str]:
     require_loopback_browser_client(request)
-    return await screenshot_interactive(payload.session_id)
+    return run_browser_coroutine(screenshot_interactive(payload.session_id), timeout=30)
 
 
 @app.delete("/api/browser/interactive/session/{session_id}")
-async def browser_interactive_close_session(session_id: str, request: Request) -> dict[str, Any]:
+def browser_interactive_close_session(session_id: str, request: Request) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    if not await close_interactive_session(session_id):
+    if not run_browser_coroutine(close_interactive_session(session_id), timeout=15):
         raise HTTPException(404, "Interactive browser session পাওয়া যায়নি।")
     return {"closed": True, "session_id": session_id}
 
 
 @app.on_event("shutdown")
-async def shutdown_browser_backends() -> None:
-    await shutdown_interactive_browser()
+def shutdown_browser_backends() -> None:
+    try:
+        run_browser_coroutine(shutdown_interactive_browser(), timeout=15)
+    finally:
+        stop_browser_loop()
 
 
 @app.post("/api/browser/navigate")
