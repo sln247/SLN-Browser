@@ -4,7 +4,7 @@ Run with: python -m unittest discover -s tests -v
 """
 import unittest
 
-from server import agent_page_is_relevant, agent_run_status, agent_search_query, normalize_url
+from server import agent_page_is_relevant, agent_run_status, agent_search_query, agent_target_page_count, normalize_url
 
 
 class AgentRelevanceTests(unittest.TestCase):
@@ -28,14 +28,29 @@ class AgentRelevanceTests(unittest.TestCase):
             "A local union in Bangladesh with administrative information.",
         ))
 
-    def test_three_findings_complete_even_if_extra_sources_fail(self):
-        self.assertEqual(agent_run_status(3, 2), "completed")
+    def test_adaptive_page_budget_defaults_to_five(self):
+        self.assertEqual(agent_target_page_count("What is a cohort study?"), 5)
+
+    def test_research_task_gets_eight_pages(self):
+        self.assertEqual(agent_target_page_count("Do detailed research on cohort studies"), 8)
+
+    def test_explicit_page_count_is_capped_at_twelve(self):
+        self.assertEqual(agent_target_page_count("Read 20 pages about this"), 12)
+
+    def test_bangla_digit_count_is_supported(self):
+        self.assertEqual(agent_target_page_count("সর্বোচ্চ ৭টি উৎস পড়ো"), 7)
+
+    def test_direct_url_reads_one_page(self):
+        self.assertEqual(agent_target_page_count("https://example.com", True), 1)
+
+    def test_target_count_controls_completion(self):
+        self.assertEqual(agent_run_status(5, 2, 5), "completed")
 
     def test_partial_when_some_findings_but_fewer_than_three_and_errors(self):
-        self.assertEqual(agent_run_status(1, 2), "partial")
+        self.assertEqual(agent_run_status(1, 2, 5), "partial")
 
     def test_failed_when_no_findings(self):
-        self.assertEqual(agent_run_status(0, 2), "failed")
+        self.assertEqual(agent_run_status(0, 2, 5), "failed")
 
     def test_url_normalization_removes_tracking_query_and_www(self):
         self.assertEqual(
