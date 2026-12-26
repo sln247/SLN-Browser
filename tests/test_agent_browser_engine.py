@@ -61,11 +61,11 @@ class AgentBrowserEngineRoutingTests(unittest.TestCase):
 
         with patch.dict(os.environ, {}, clear=True):
             with patch("server.interactive_browser_status", return_value={"available": True}):
-                with patch("server.run_browser_coroutine", side_effect=fake_browser_call):
+                with patch("browser_backends.run_browser_coroutine", side_effect=fake_browser_call):
                     result = server._agent_run_execute(payload)
 
         self.assertEqual(result["browser_engine"], "playwright_cdp")
-        self.assertEqual(len(result["findings"]), 1)
+        self.assertEqual(len(result["findings"]), 1, result)
         self.assertEqual(calls, ["create_interactive_session", "close_interactive_session"])
 
     def test_remote_agent_request_cannot_control_interactive_browser(self):

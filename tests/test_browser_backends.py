@@ -1,0 +1,55 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from fastapi import HTTPException
+
+import browser_backends
+
+
+class BrowserBackendContractTests(unittest.TestCase):
+    def test_factory_returns_only_supported_sln_engines(self):
+        self.assertIsInstance(
+            browser_backends.get_browser_backend("local"),
+            browser_backends.LocalHTTPBrowserBackend,
+        )
+        self.assertIsInstance(
+            browser_backends.get_browser_backend("playwright_cdp"),
+            browser_backends.PlaywrightCDPBrowserBackend,
+        )
+        with self.assertRaises(ValueError):
+            browser_backends.get_browser_backend("tinyfish")
+
+    def test_local_backend_declares_read_only_http_capabilities(self):
+        backend = browser_backends.get_browser_backend("local")
+        self.assertEqual(backend.engine_id, "local")
+        self.assertFalse(backend.supports_scroll)
+        with self.assertRaises(HTTPException) as caught:
+            backend.scroll_page("a" * 32, 500)
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_local_backend_delegates_navigation_and_link_click(self):
+        page = {"session_id": "local-session", "url": "https://example.com"}
+        session = Mock()
+        session.open.return_value = page
+        session.click.return_value = {"url": "https://example.com/about"}
+        backend = browser_backends.LocalHTTPBrowserBackend()
+        with patch.object(browser_backends, "get_session", return_value=session) as get:
+            self.assertEqual(backend.open_page("https://example.com"), page)
+            get.assert_called_once_with()
+            self.assertEqual(backend.click_link("local-session", 0)["url"], "https://example.com/about")
+            get.assert_called_with("local-session")
+            session.open.assert_called_once_with("https://example.com")
+            session.click.assert_called_once_with(0)
+
+    def test_interactive_backend_delegates_through_browser_loop(self):
+        page = {"session_id": "interactive-session", "url": "https://example.com"}
+        backend = browser_backends.PlaywrightCDPBrowserBackend()
+        with patch.object(browser_backends, "run_browser_coroutine", return_value=page) as run:
+            self.assertEqual(backend.open_page("https://example.com"), page)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.kwargs["timeout"], 45)
+        self.assertTrue(backend.supports_scroll)
+
+
+if __name__ == "__main__":
+    unittest.main()

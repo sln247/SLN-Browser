@@ -55,11 +55,11 @@ class AgentRecoveryTests(unittest.TestCase):
             return {"title": "Retrospective Cohort Study methodology",
                     "url": url, "text": "Retrospective cohort study design methodology."}
 
-        with patch("server.search", side_effect=search_results) as mocked_search, patch("server.get_session") as mocked_session:
+        with patch("server.search", side_effect=search_results) as mocked_search, patch("browser_backends.get_session") as mocked_session:
             mocked_session.return_value.open.side_effect = open_page
             result = _agent_run_execute(AgentPlanRequest(task="Retrospective Cohort Study"))
 
-        self.assertEqual(len(result["findings"]), 3)
+        self.assertEqual(len(result["findings"]), 3, result)
         self.assertEqual(mocked_search.call_count, 3)
         self.assertTrue(any(step["action"] == "search_retry" for step in result["steps"]))
 
@@ -74,7 +74,7 @@ class AgentRecoveryTests(unittest.TestCase):
              "source": "Test"}
             for i in range(5)
         ]
-        with patch("server.search", return_value={"results": primary}) as mocked_search, patch("server.get_session") as mocked_session:
+        with patch("server.search", return_value={"results": primary}) as mocked_search, patch("browser_backends.get_session") as mocked_session:
             mocked_session.return_value.open.side_effect = lambda url: {
                 "title": "Retrospective Cohort Study methodology",
                 "url": url,
@@ -82,7 +82,7 @@ class AgentRecoveryTests(unittest.TestCase):
             }
             result = _agent_run_execute(AgentPlanRequest(task="Retrospective Cohort Study"))
 
-        self.assertEqual(len(result["findings"]), 5)
+        self.assertEqual(len(result["findings"]), 5, result)
         self.assertEqual(mocked_search.call_count, 1)
         self.assertFalse(any(step["action"] == "search_retry" for step in result["steps"]))
 
