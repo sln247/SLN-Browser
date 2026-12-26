@@ -348,13 +348,13 @@ def agent_search_query(task: str) -> str:
     }
     tokens = []
     for token in _tokenize_words(task):
-        if len(token) <= 1 or token in ignored or token.isdigit():
+        if len(token) <= 1 or token in ignored or token.translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")).isdigit():
             continue
         for suffix in ("সমূহ", "গুলো", "গুলি", "টির", "এর", "ের", "তে", "টি", "টা"):
             if token.endswith(suffix) and len(token) - len(suffix) >= 3:
                 token = token[:-len(suffix)]
                 break
-        if token.isdigit():
+        if token.translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")).isdigit():
             continue
         if token not in tokens:
             tokens.append(token)
