@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from browser_engine import get_session
+from agent_planner import build_agent_plan
 
 APP_VERSION = "0.7.0-dev"
 USER_AGENT = (
@@ -512,25 +513,9 @@ def browser_submit_form(payload: BrowserFormRequest) -> dict[str, Any]:
 
 @app.post("/api/agent/plan")
 def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
-    """A transparent rule-based first planner; no LLM is implied."""
-    task = payload.task.strip()
-    url_match = re.search(r"https?://[^\s]+", task)
-    if url_match:
-        target = url_match.group(0).rstrip(".,)")
-        return {
-            "task": task,
-            "planner": "SLN Rule Planner v0.1",
-            "status": "planned",
-            "steps": [{"action": "navigate", "url": target}, {"action": "extract", "target": "page text, links and forms"}],
-            "note": "এটি নিয়মভিত্তিক প্রাথমিক planner; এখনো LLM-চালিত autonomous decision loop নয়।"
-        }
-    return {
-        "task": task,
-        "planner": "SLN Rule Planner v0.1",
-        "status": "needs_search",
-        "steps": [{"action": "search", "query": task}, {"action": "review_sources"}, {"action": "summarize_with_sources"}],
-        "note": "পরিকল্পনাটি তৈরি হয়েছে; autonomous multi-step execution পরবর্তী ধাপে যুক্ত হবে।"
-    }
+    """Return a transparent, bounded rule-based plan; no LLM is implied."""
+    return build_agent_plan(payload.task)
+
 
 def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
     """Run a bounded, read-only task using SLN search and its HTML browser."""
