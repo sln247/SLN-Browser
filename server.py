@@ -38,7 +38,18 @@ _AGENT_CANCEL_EVENTS: dict[str, threading.Event] = {}
 
 
 class AgentRunCancelled(Exception):
-    """Internal cooperative-cancellation signal for an Agent run."""
+    """Internal cooperative-cancellation signal carrying the work completed so far."""
+
+    def __init__(
+        self,
+        steps: list[dict[str, str]] | None = None,
+        findings: list[dict[str, str]] | None = None,
+        errors: list[str] | None = None,
+    ) -> None:
+        super().__init__("Agent run cancelled")
+        self.steps = list(steps or [])
+        self.findings = list(findings or [])
+        self.errors = list(errors or [])
 
 
 USER_AGENT = (
@@ -873,8 +884,8 @@ def _agent_run_execute(
             return _agent_run_execute_inner(
                 payload, agent_sessions, browser_backend, progress_hook, cancel_event
             )
-        except AgentRunCancelled:
-            cancelled_steps = [{
+        except AgentRunCancelled as exc:
+            cancelled_steps = exc.steps + [{
                 "action": "cancel", "status": "completed",
                 "detail": "ব্যবহারকারীর অনুরোধে Agent কাজ বন্ধ করা হয়েছে।",
             }]
@@ -886,9 +897,9 @@ def _agent_run_execute(
                 "planner": "SLN Agent",
                 "status": "cancelled",
                 "steps": cancelled_steps,
-                "findings": [],
-                "errors": [],
-                "note": "Agent কাজটি নিরাপদ সীমায় থামানো হয়েছে। চলমান HTTP/CDP request শেষ বা timeout হওয়া পর্যন্ত বাতিল সম্পূর্ণ হতে কিছু সময় লাগতে পারে।",
+                "findings": exc.findings,
+                "errors": exc.errors,
+                "note": "Agent কাজটি নিরাপদ সীমায় থামানো হয়েছে। ইতিমধ্যে পাওয়া ফলাফল রাখা হয়েছে; চলমান HTTP/CDP request শেষ বা timeout হওয়া পর্যন্ত বাতিল সম্পূর্ণ হতে কিছু সময় লাগতে পারে।",
             }
     finally:
         for session_id in dict.fromkeys(agent_sessions):
@@ -944,7 +955,7 @@ def _agent_run_execute_inner(
 
     def check_cancelled() -> None:
         if cancel_event is not None and cancel_event.is_set():
-            raise AgentRunCancelled()
+            raise AgentRunCancelled(steps, findings, errors)
 
     check_cancelled()
 
