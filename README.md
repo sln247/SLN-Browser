@@ -138,3 +138,24 @@ four-page and six-tool-call limits, and only a small list of link labels is sent
 to the model. This remains read-only HTTP navigation: no JavaScript execution,
 login, form submission, or website mutation. The feature is covered by mocked unit
 tests; a live OpenAI API session and Android/Termux runtime still require testing.
+
+
+## Optional TinyFish TinyAgent integration
+
+SLN can delegate a user-directed website task to the official TinyFish TinyAgent cloud API. This enables JavaScript-rendered pages and real browser actions such as navigation, clicking, scrolling and form interaction without installing Chromium in Android/Termux.
+
+Set `TINYFISH_API_KEY` in the server environment (never in frontend code or Git). The integration uses the official SSE endpoint `https://agent.tinyfish.ai/v1/automation/run-sse` and the `X-API-Key` header. No TinyFish SDK or extra Python dependency is required.
+
+Example:
+
+```bash
+export TINYFISH_API_KEY="your_api_key"
+```
+
+Call `POST /api/agent/tinyfish/run` with JSON:
+
+```json
+{"url":"https://example.com","goal":"Open the page, inspect its main content and return a short summary."}
+```
+
+The endpoint returns the terminal result and a bounded list of progress events. It validates public HTTP/HTTPS URLs, keeps the API key server-side, applies request and response limits, and reports missing keys, credit errors, rate limits and timeouts. TinyFish usage is metered by the user's TinyFish account; live execution requires a valid key and available credits. The existing local HTTP browser and rule-based Agent remain available without a TinyFish key. Unit tests mock the HTTP response; a live API run requires the user's own TinyFish key.
