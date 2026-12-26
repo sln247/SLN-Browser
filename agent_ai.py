@@ -57,7 +57,7 @@ def _synthesize_with_gemini(prompt: str, instructions: str) -> str | None:
             for part in content.get("parts", []):
                 if isinstance(part.get("text"), str):
                     parts.append(part["text"])
-        answer = "\\n".join(parts).strip()[:MAX_ANSWER_CHARS]
+        answer = "\n".join(parts).strip()[:MAX_ANSWER_CHARS]
         return answer or None
     except (requests.RequestException, ValueError, TypeError, AttributeError):
         return None
