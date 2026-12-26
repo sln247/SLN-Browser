@@ -139,11 +139,12 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 
 ### Phase 3 — autonomous task execution (in progress)
 - Connected the existing planner's open/read/follow-link tools to the selected Playwright/CDP backend when configured.
-- Keep the Agent non-submitting: public text-field filling is allowed only after explicit user request; form submission and website mutations stay unavailable until a separate confirmation and approval design is implemented.
+- Keep the Agent non-submitting by default: public text-field filling requires an explicit request; public form submission requires an explicit request plus a separate run-bound Approve/Reject decision that displays the exact destination and method. Login, password, OTP, payment, purchase, transfer and other high-risk forms remain blocked.
 - Added asynchronous Agent run startup and SQLite-backed live step progress via `POST /api/agent/start` and `GET /api/agent/history/{run_id}`; the Agent workspace polls and renders steps while work continues. The existing synchronous `/api/agent/run` remains available for compatibility.
 - Added one bounded retry for transient public page-read timeouts, connection failures and upstream 502/503/504 errors; 429 rate limits and policy/client errors are deliberately not retried, and retry attempts are reported as Agent steps.
 - Added cooperative cancellation for background Agent runs via `POST /api/agent/history/{run_id}/cancel` and a Cancel control in the Agent workspace; cancellation checks run between hybrid planner turns/tool calls, search/recovery stages, page batches and final synthesis. Completed findings are retained. Active HTTP/CDP calls are not force-killed and must finish or time out.
 - Added resume from saved findings for cancelled/partial/failed runs via `POST /api/agent/history/{run_id}/resume`; previously collected source URLs are skipped and the Agent workspace exposes a Resume control for cancelled/partial runs. This is a findings-level checkpoint, not a full browser DOM/session snapshot.
+- Added a human-approval gate for public form submission: the Agent pauses, persists the exact page/action URL, method and submit label, and waits for a run-bound Approve/Reject action from the UI. Approval is revalidated immediately before submit; cancellation, timeout, rejection, server restart or missing approval cannot submit. Login/password/OTP/payment/purchase/transfer/high-risk forms are blocked.
 - Still needed: user-visible per-action confirmations and full browser/session-level checkpoints.
 - Verify source-backed extraction and comparisons with deterministic fixtures.
 
