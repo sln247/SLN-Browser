@@ -627,7 +627,7 @@
       if (useTinyFish) {
         hint.textContent = "বাহ্যিক TinyFish Cloud; API key ও wallet credit প্রয়োজন।";
       } else if (useInteractive) {
-        hint.textContent = "SLN-এর নিজস্ব Playwright/CDP browser; JavaScript page পড়বে, কিন্তু Agent actions read-only থাকবে।";
+        hint.textContent = "SLN-এর নিজস্ব Playwright/CDP browser কনফিগার করা আছে; task শুরু হলে CDP connection পরীক্ষা হবে। Agent actions read-only থাকবে।";
       } else {
         hint.textContent = "SLN Local HTTP; ফ্রি ও হালকা, তবে JavaScript execute করে না।";
       }
@@ -641,7 +641,7 @@
         const interactive = (data.engines || []).find(item => item.id === "playwright_cdp");
         option.disabled = !interactive || !interactive.available;
         option.textContent = interactive && interactive.available
-          ? "SLN Interactive · JavaScript-enabled"
+          ? "SLN Interactive · CDP configured"
           : "SLN Interactive · CDP connection not configured";
       } catch {
         option.disabled = true;
