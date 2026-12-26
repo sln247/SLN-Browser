@@ -840,12 +840,18 @@ def _agent_run_execute(
     browser_backend = get_browser_backend(payload.browser_engine)
     agent_sessions: list[str] = []
     try:
-        progress_callback = (
-            (lambda steps: update_run_progress(run_id, steps))
-            if run_id else None
-        )
+        def progress_callback(steps: list[dict[str, str]]) -> None:
+            if not run_id:
+                return
+            # A transient history-store issue must not abort a browser task.
+            try:
+                update_run_progress(run_id, steps)
+            except Exception:
+                pass
+
+        progress_hook = progress_callback if run_id else None
         return _agent_run_execute_inner(
-            payload, agent_sessions, browser_backend, progress_callback
+            payload, agent_sessions, browser_backend, progress_hook
         )
     finally:
         for session_id in dict.fromkeys(agent_sessions):
