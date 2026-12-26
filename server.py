@@ -573,13 +573,26 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     # of relevant pages is collected, rather than opening every search result.
     unique_candidates: list[dict[str, str]] = []
     seen_candidate_urls: set[str] = set()
+    host_counts: dict[str, int] = {}
     candidate_budget = 1 if is_direct_url else min(12, max(target_pages * 2, target_pages))
+    query_is_english = bool(re.search(r"[a-z]", search_query.lower()))
     for item in candidates:
         url = item.get("url", "")
         url_key = normalize_url(url)
-        if url_key and url_key not in seen_candidate_urls:
-            seen_candidate_urls.add(url_key)
-            unique_candidates.append(item)
+        host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+        if not url_key or url_key in seen_candidate_urls or not host:
+            continue
+        # Avoid repeatedly opening many pages from one provider/domain.
+        # Bengali Wikipedia is especially noisy for English-language queries.
+        if query_is_english and host == "bn.wikipedia.org":
+            continue
+        is_wikipedia = host.endswith("wikipedia.org")
+        host_limit = 1 if is_wikipedia else 2
+        if host_counts.get(host, 0) >= host_limit:
+            continue
+        seen_candidate_urls.add(url_key)
+        host_counts[host] = host_counts.get(host, 0) + 1
+        unique_candidates.append(item)
         if len(unique_candidates) >= candidate_budget:
             break
 
