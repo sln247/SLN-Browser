@@ -62,6 +62,41 @@ class AgentRouteTests(unittest.TestCase):
                 server._execute_agent_background("run-456", payload)
         finish.assert_called_once_with("run-456", "failed", {"error": "unavailable"})
 
+    def test_agent_cancel_endpoint_is_registered(self):
+        routes = [
+            route for route in server.app.routes
+            if getattr(route, "path", None) == "/api/agent/history/{run_id}/cancel"
+            and "POST" in getattr(route, "methods", set())
+        ]
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0].endpoint.__name__, "agent_cancel")
+
+    def test_agent_cancel_sets_only_the_active_run_event(self):
+        import threading
+        from unittest.mock import patch
+
+        run_id = "d" * 32
+        event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS[run_id] = event
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                response = server.agent_cancel(run_id)
+            self.assertEqual(response, {"run_id": run_id, "status": "cancelling"})
+            self.assertTrue(event.is_set())
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+
+    def test_agent_cancel_rejects_finished_runs(self):
+        from fastapi import HTTPException
+        from unittest.mock import patch
+
+        with patch("server.read_run", return_value={"status": "completed"}):
+            with self.assertRaises(HTTPException) as caught:
+                server.agent_cancel("e" * 32)
+        self.assertEqual(caught.exception.status_code, 409)
+
     def test_history_endpoints_are_registered(self):
         paths = {
             route.path for route in server.app.routes
