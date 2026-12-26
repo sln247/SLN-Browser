@@ -894,10 +894,12 @@ def _agent_run_execute(
                 pass
 
         progress_hook = progress_callback if run_id else None
+        with _AGENT_CANCEL_LOCK:
+            approval_enabled = bool(run_id and run_id in _AGENT_APPROVAL_EVENTS)
         try:
             return _agent_run_execute_inner(
                 payload, agent_sessions, browser_backend, progress_hook,
-                cancel_event, resume_findings,
+                cancel_event, resume_findings, approval_enabled,
             )
         except AgentRunCancelled as exc:
             cancelled_steps = exc.steps + [{
@@ -931,6 +933,7 @@ def _agent_run_execute_inner(
     progress_callback: Any = None,
     cancel_event: threading.Event | None = None,
     resume_findings: list[dict[str, str]] | None = None,
+    approval_enabled: bool = False,
 ) -> dict[str, Any]:
     """Run a bounded task; any form submission pauses for explicit user approval."""
     task = payload.task.strip()
@@ -1089,7 +1092,11 @@ def _agent_run_execute_inner(
             click_fn=click_agent_link,
             scroll_fn=scroll_agent_page if payload.browser_engine == "playwright_cdp" else None,
             fill_fn=fill_agent_field if payload.browser_engine == "playwright_cdp" else None,
-            form_submit_fn=request_agent_form_submit if payload.browser_engine == "playwright_cdp" else None,
+            form_submit_fn=(
+                request_agent_form_submit
+                if payload.browser_engine == "playwright_cdp" and approval_enabled
+                else None
+            ),
             cancel_check=check_cancelled,
             progress_callback=progress_callback,
         )
@@ -1489,6 +1496,9 @@ def _execute_agent_background(
     finally:
         with _AGENT_CANCEL_LOCK:
             _AGENT_CANCEL_EVENTS.pop(run_id, None)
+            _AGENT_APPROVAL_EVENTS.pop(run_id, None)
+            _AGENT_PENDING_ACTIONS.pop(run_id, None)
+            _AGENT_APPROVAL_DECISIONS.pop(run_id, None)
 
 
 @app.post("/api/agent/start", status_code=202)
@@ -1504,6 +1514,8 @@ def agent_start(
     cancel_event = threading.Event()
     with _AGENT_CANCEL_LOCK:
         _AGENT_CANCEL_EVENTS[run_id] = cancel_event
+        _AGENT_APPROVAL_EVENTS[run_id] = threading.Event()
+        _AGENT_APPROVAL_DECISIONS[run_id] = None
     background_tasks.add_task(
         _execute_agent_background, run_id, payload, cancel_event
     )
@@ -1539,6 +1551,8 @@ def agent_resume(
     cancel_event = threading.Event()
     with _AGENT_CANCEL_LOCK:
         _AGENT_CANCEL_EVENTS[new_run_id] = cancel_event
+        _AGENT_APPROVAL_EVENTS[new_run_id] = threading.Event()
+        _AGENT_APPROVAL_DECISIONS[new_run_id] = None
     background_tasks.add_task(
         _execute_agent_background,
         new_run_id,
