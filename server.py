@@ -6,6 +6,7 @@ from urllib.parse import quote_plus, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 import re
 import time
+import threading
 from email.utils import parsedate_to_datetime
 
 import requests
@@ -31,6 +32,15 @@ from playwright_backend import (
 )
 
 APP_VERSION = "0.7.0-dev"
+
+_AGENT_CANCEL_LOCK = threading.RLock()
+_AGENT_CANCEL_EVENTS: dict[str, threading.Event] = {}
+
+
+class AgentRunCancelled(Exception):
+    """Internal cooperative-cancellation signal for an Agent run."""
+
+
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -839,6 +849,7 @@ class _ProgressStepList(list[dict[str, str]]):
 def _agent_run_execute(
     payload: AgentPlanRequest,
     run_id: str | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Run a task, persist live steps when requested, and release browser sessions."""
     if payload.browser_engine == "playwright_cdp":
@@ -858,9 +869,27 @@ def _agent_run_execute(
                 pass
 
         progress_hook = progress_callback if run_id else None
-        return _agent_run_execute_inner(
-            payload, agent_sessions, browser_backend, progress_hook
-        )
+        try:
+            return _agent_run_execute_inner(
+                payload, agent_sessions, browser_backend, progress_hook, cancel_event
+            )
+        except AgentRunCancelled:
+            cancelled_steps = [{
+                "action": "cancel", "status": "completed",
+                "detail": "ব্যবহারকারীর অনুরোধে Agent কাজ বন্ধ করা হয়েছে।",
+            }]
+            if progress_hook is not None:
+                progress_hook(cancelled_steps)
+            return {
+                "task": payload.task.strip(),
+                "browser_engine": payload.browser_engine,
+                "planner": "SLN Agent",
+                "status": "cancelled",
+                "steps": cancelled_steps,
+                "findings": [],
+                "errors": [],
+                "note": "Agent কাজটি নিরাপদ সীমায় থামানো হয়েছে। চলমান HTTP/CDP request শেষ বা timeout হওয়া পর্যন্ত বাতিল সম্পূর্ণ হতে কিছু সময় লাগতে পারে।",
+            }
     finally:
         for session_id in dict.fromkeys(agent_sessions):
             try:
@@ -874,6 +903,7 @@ def _agent_run_execute_inner(
     agent_sessions: list[str],
     browser_backend: Any,
     progress_callback: Any = None,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Run a bounded, read-only task using the selected SLN browser backend."""
     task = payload.task.strip()
@@ -912,6 +942,12 @@ def _agent_run_execute_inner(
     findings: list[dict[str, str]] = []
     errors: list[str] = []
 
+    def check_cancelled() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise AgentRunCancelled()
+
+    check_cancelled()
+
     # Optional model-directed planning; deterministic workflow remains fallback.
     from agent_hybrid import run_hybrid_agent, hybrid_ai_enabled
     if hybrid_ai_enabled():
@@ -927,7 +963,9 @@ def _agent_run_execute_inner(
             hybrid_open,
             click_fn=click_agent_link,
             scroll_fn=scroll_agent_page if payload.browser_engine == "playwright_cdp" else None,
+            cancel_check=check_cancelled,
         )
+        check_cancelled()
         if hybrid_result is None and payload.browser_engine == "playwright_cdp":
             for session_id in dict.fromkeys(agent_sessions):
                 try:
@@ -957,6 +995,7 @@ def _agent_run_execute_inner(
                 "note": "Hybrid AI Planner অনুমোদিত read-only Search ও Browser tools ব্যবহার করেছে। API/tool failure হলে বিদ্যমান Rule-Based workflow fallback হিসেবে থাকে। কোনো login, form submission বা website mutation করা হয়নি।"
             }
 
+    check_cancelled()
     if url_match:
         candidates = [{"title": "Requested webpage", "url": url_match.group(0).rstrip(".,)"), "snippet": "", "source": "Direct URL"}]
         steps.append({"action": "navigate", "status": "completed", "detail": "নির্দেশিত URL খোলা হচ্ছে"})
@@ -1006,6 +1045,7 @@ def _agent_run_execute_inner(
 
     # If primary results are concentrated on too few domains, make at most
     # two focused recovery searches. Never bypass a site's access controls.
+    check_cancelled()
     if not is_direct_url:
         primary_hosts = {
             (urlsplit(item.get("url", "")).hostname or "").lower().removeprefix("www.")
@@ -1017,6 +1057,7 @@ def _agent_run_execute_inner(
                 f'"{search_query}" methodology',
             ]
             for recovery_query in recovery_queries:
+                check_cancelled()
                 try:
                     recovery_data = search(SearchRequest(q=recovery_query, limit=20))
                     existing = {normalize_url(item.get("url", "")) for item in candidates}
@@ -1121,6 +1162,7 @@ def _agent_run_execute_inner(
 
     # Preserve search ranking while allowing up to three independent reads at once.
     for batch_start in range(0, len(unique_candidates), 3):
+        check_cancelled()
         batch = unique_candidates[batch_start:batch_start + 3]
         batch_results: dict[int, dict[str, Any]] = {}
         with ThreadPoolExecutor(max_workers=3) as executor:
@@ -1181,6 +1223,7 @@ def _agent_run_execute_inner(
             for item in unique_candidates if item.get("url")
         }
         for retry_query in retry_queries:
+            check_cancelled()
             if len(findings) >= target_pages:
                 break
             try:
@@ -1208,6 +1251,7 @@ def _agent_run_execute_inner(
                     "detail": f"পরবর্তী extraction recovery: {len(retry_items)}টি নতুন প্রাসঙ্গিক উৎস পাওয়া গেছে ({retry_query})",
                 })
                 for item in retry_items:
+                    check_cancelled()
                     if len(findings) >= target_pages:
                         break
                     result = read_candidate(item)
@@ -1235,6 +1279,7 @@ def _agent_run_execute_inner(
                 steps.append({"action": "search_retry", "status": "failed", "detail": str(exc.detail)})
 
     # Optional model synthesis: keep the deterministic browser workflow as fallback.
+    check_cancelled()
     from agent_ai import synthesize_findings
     ai_answer = synthesize_findings(task, findings)
     agent_mode = "openai_agents_sdk" if ai_answer else "rule_based_fallback"
