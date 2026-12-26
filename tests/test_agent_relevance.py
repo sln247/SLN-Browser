@@ -46,8 +46,8 @@ class AgentRelevanceTests(unittest.TestCase):
 
     def test_bangla_query_tokens_are_not_split_by_vowel_marks(self):
         from server import query_terms
-        self.assertEqual(query_terms("বাংলাদেশের অর্থনৈতিক অবস্থা"), [
-            "বাংলাদেশের", "অর্থনৈতিক", "অবস্থা"
+        self.assertEqual(query_terms("বাংলাদেশের অর্থনৈতিক পরিস্থিতি"), [
+            "বাংলাদেশের", "অর্থনৈতিক", "পরিস্থিতি"
         ])
 
     def test_relevance_filter_is_stable_for_identical_input(self):
