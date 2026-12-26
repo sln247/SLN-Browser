@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import socket
 import uuid
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -192,10 +193,40 @@ class BrowserSession:
                 raise HTTPException(502, "ফর্ম জমার redirect ঠিকানা পাওয়া যায়নি।")
             return self.open(urljoin(action, location))
         raw, content_type, final_url, encoding = _read_limited_response(response)
-        if "html" not in content_type.lower() and b"<html" not in raw[:2048].lower():
-            raise HTTPException(415, "ফর্মের উত্তরটি HTML পেজ নয়।")
         self.url = validate_public_url(final_url)
-        self.html = raw[:MAX_HTML_BYTES].decode(encoding, errors="replace")
+
+        media_type = content_type.split(";", 1)[0].strip().lower()
+        is_json = (
+            media_type == "application/json"
+            or (
+                media_type.startswith("application/")
+                and media_type.endswith("+json")
+            )
+        )
+
+        if is_json:
+            try:
+                payload = json.loads(raw.decode(encoding or "utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise HTTPException(
+                    502, "ওয়েবসাইটের JSON response সঠিক নয়।"
+                ) from exc
+
+            self.document_text = json.dumps(
+                payload, ensure_ascii=False, indent=2
+            )
+            self.document_type = "json"
+            self.html = ""
+            self.soup = BeautifulSoup("", "html.parser")
+            self.title = "JSON Response"
+            return self.snapshot()
+
+        if "html" not in media_type and b"<html" not in raw[:2048].lower():
+            raise HTTPException(415, "ফর্মের উত্তরটি HTML বা JSON নয়।")
+
+        self.document_text = ""
+        self.document_type = "html"
+        self.html = raw.decode(encoding or "utf-8", errors="replace")
         self.soup = BeautifulSoup(self.html, "html.parser")
         self.title = self.soup.title.get_text(" ", strip=True) if self.soup.title else self.url
         return self.snapshot()
