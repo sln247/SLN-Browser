@@ -59,6 +59,10 @@
   
     .workspace-form{display:grid;gap:10px;margin:14px 0}
     .workspace-form textarea{width:100%;box-sizing:border-box;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:#e6edf7;font:inherit;resize:vertical}
+    #agentEngine,#tinyfishUrl{width:100%;min-height:44px;padding:10px 12px;border:1px solid #30445a;border-radius:10px;background:#0b1421;color:#edf4fb;font:inherit}
+    #tinyfishUrlGroup{display:grid;gap:7px}
+    #tinyfishUrlGroup[hidden]{display:none}
+    #tinyfishUrlGroup small{color:var(--muted);line-height:1.5}
     .workspace-form button,.workspace-output button{padding:11px 15px;border:1px solid var(--line);border-radius:10px;background:#176b59;color:white;font-weight:700}
     .workspace-form button:disabled{opacity:.55}
     .workspace-status{margin:12px 2px;color:var(--muted);overflow-wrap:anywhere}
@@ -225,6 +229,16 @@
       <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Agent</h2></div>
       <div class="coming" style="margin-bottom:14px"><strong>আপনার কাজ লিখুন</strong><p>যেমন: https://example.com খুলে পেজটির বিষয়বস্তু সংক্ষেপ করো। অথবা কোনো বিষয় লিখুন—SLN প্রয়োজন অনুযায়ী একাধিক পাবলিক ওয়েবপেজ পড়বে, তথ্য মিলিয়ে দেখবে এবং সূত্রসহ ফলাফল দেবে।</p></div>
       <form id="agentTaskForm">
+        <label for="agentEngine" style="color:var(--muted);font-size:13px">Browser engine</label>
+        <select id="agentEngine" aria-label="Browser engine">
+          <option value="local">SLN Local · ফ্রি, JavaScript ছাড়া</option>
+          <option value="tinyfish">TinyFish Cloud · JavaScript ও বাস্তব browser action</option>
+        </select>
+        <div id="tinyfishUrlGroup" hidden>
+          <label for="tinyfishUrl" style="color:var(--muted);font-size:13px">ওয়েবসাইটের URL</label>
+          <input id="tinyfishUrl" type="url" maxlength="2048" placeholder="https://example.com">
+          <small>TINYFISH_API_KEY সার্ভারে সেট থাকতে হবে এবং TinyFish account-এ পর্যাপ্ত credit থাকতে হবে।</small>
+        </div>
         <textarea id="agentTask" rows="3" maxlength="1000" required placeholder="আপনি কী কাজ করতে চান?"></textarea>
         <button id="agentRunButton" type="submit">▶ কাজ শুরু করুন</button>
       </form>
@@ -465,6 +479,14 @@
       window.scrollTo({top:0,behavior:"smooth"});
     }
     const agentTaskForm = document.getElementById("agentTaskForm");
+    const agentEngine = document.getElementById("agentEngine");
+    const tinyfishUrlGroup = document.getElementById("tinyfishUrlGroup");
+    const tinyfishUrl = document.getElementById("tinyfishUrl");
+    agentEngine.addEventListener("change", () => {
+      const useTinyFish = agentEngine.value === "tinyfish";
+      tinyfishUrlGroup.hidden = !useTinyFish;
+      tinyfishUrl.required = useTinyFish;
+    });
     agentTaskForm.addEventListener("submit", async event => {
       event.preventDefault();
       const task = document.getElementById("agentTask").value.trim();
@@ -473,17 +495,46 @@
       const runStatus = document.getElementById("agentRunStatus");
       const runSteps = document.getElementById("agentRunSteps");
       const runFindings = document.getElementById("agentRunFindings");
+      const useTinyFish = agentEngine.value === "tinyfish";
+      const targetUrl = tinyfishUrl.value.trim();
+      if (useTinyFish && !targetUrl) {
+        runStatus.textContent = "TinyFish ব্যবহার করতে ওয়েবসাইটের URL দিন।";
+        tinyfishUrl.focus();
+        return;
+      }
       runButton.disabled = true;
-      runStatus.textContent = "Agent পরিকল্পনা করছে এবং ওয়েব উৎস পরীক্ষা করছে…";
+      runStatus.textContent = useTinyFish ? "TinyFish Cloud browser কাজ করছে… (এতে কিছু সময় লাগতে পারে)" : "Agent পরিকল্পনা করছে এবং ওয়েব উৎস পরীক্ষা করছে…";
       runSteps.replaceChildren();
       runFindings.replaceChildren();
       try {
-        const response = await fetch("/api/agent/run", {
+        const response = await fetch(useTinyFish ? "/api/agent/tinyfish/run" : "/api/agent/run", {
           method:"POST", headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({task})
+          body:JSON.stringify(useTinyFish ? {url:targetUrl,goal:task} : {task})
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "Agent task failed");
+        if (useTinyFish) {
+          runStatus.textContent = "TinyFish অবস্থা: " + data.status + (data.run_id ? " · Run: " + data.run_id : "");
+          const stepHeading = document.createElement("h3");
+          stepHeading.textContent = "Cloud browser-এর অগ্রগতি";
+          runSteps.append(stepHeading);
+          for (const event of data.events || []) {
+            const line = document.createElement("p");
+            line.textContent = (event.status || event.type) + (event.message ? " — " + event.message : "");
+            line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
+            runSteps.append(line);
+          }
+          const resultPanel = document.createElement("article");
+          resultPanel.className = "result";
+          const resultTitle = document.createElement("strong");
+          resultTitle.textContent = "TinyFish-এর ফলাফল";
+          const resultBody = document.createElement("pre");
+          resultBody.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;color:#d1dae7;font:13px/1.6 inherit";
+          resultBody.textContent = typeof data.result === "string" ? data.result : JSON.stringify(data.result ?? {}, null, 2);
+          resultPanel.append(resultTitle, resultBody);
+          runFindings.append(resultPanel);
+          return;
+        }
         runStatus.textContent = "অবস্থা: " + data.status + " · " + data.planner;
         const stepHeading = document.createElement("h3");
         stepHeading.textContent = "কাজের ধাপ";
