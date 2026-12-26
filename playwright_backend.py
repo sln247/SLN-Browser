@@ -502,12 +502,21 @@ async def inspect_form_submit(session_id: str, selector: str) -> dict[str, Any]:
                         target: form ? (el.formTarget || form.target || '') : '',
                         form_text: formText,
                         in_form: Boolean(form),
+                        visible: (() => {
+                            const style = window.getComputedStyle(el);
+                            const rect = el.getBoundingClientRect();
+                            return style.display !== 'none' && style.visibility !== 'hidden'
+                                && rect.width > 0 && rect.height > 0;
+                        })(),
+                        disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true'),
                         controls
                     };
                 }"""
             )
             if not metadata.get("in_form") or metadata.get("type") != "submit":
                 raise HTTPException(400, "শুধু HTML form-এর submit control অনুমোদিত।")
+            if not metadata.get("visible") or metadata.get("disabled"):
+                raise HTTPException(400, "Hidden বা disabled form submit control অনুমোদিত নয়।")
             if metadata.get("method") not in {"GET", "POST"}:
                 raise HTTPException(400, "এই form method অনুমোদিত নয়।")
             if metadata.get("target") not in {"", "_self"}:
