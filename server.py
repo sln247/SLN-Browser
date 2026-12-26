@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit, urlunsplit
+import xml.etree.ElementTree as ET
 
 import requests
 from bs4 import BeautifulSoup
@@ -10,10 +12,16 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+APP_VERSION = "0.3.0"
+USER_AGENT = (
+    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+)
+
 app = FastAPI(
     title="SLN Browser API",
-    description="A lightweight Bangla/English search starter.",
-    version="0.2.0",
+    description="A lightweight Bangla/English multi-source search starter.",
+    version=APP_VERSION,
 )
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -31,23 +39,20 @@ def home() -> FileResponse:
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "app": "SLN Browser", "version": "0.2.0"}
+    return {"status": "ok", "app": "SLN Browser", "version": APP_VERSION}
 
 
 def search_duckduckgo(query: str, limit: int) -> list[dict[str, str]]:
     url = "https://html.duckduckgo.com/html/?q=" + quote_plus(query)
     headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-        ),
+        "User-Agent": USER_AGENT,
         "Accept-Language": "bn,en-US;q=0.9,en;q=0.8",
     }
-    response = requests.get(url, headers=headers, timeout=15)
+    response = requests.get(url, headers=headers, timeout=12)
     response.raise_for_status()
     soup = BeautifulSoup(response.text, "html.parser")
     page_text = soup.get_text(" ", strip=True).lower()
-    if "anomaly" in page_text or "captcha" in page_text or "automated" in page_text:
+    if any(term in page_text for term in ("anomaly", "captcha", "automated")):
         return []
 
     results: list[dict[str, str]] = []
@@ -70,10 +75,43 @@ def search_duckduckgo(query: str, limit: int) -> list[dict[str, str]]:
     return results
 
 
+def search_bing_rss(query: str, limit: int) -> list[dict[str, str]]:
+    """Read Bing's public RSS search feed; availability and markup may change."""
+    response = requests.get(
+        "https://www.bing.com/search",
+        params={"q": query, "format": "rss", "count": limit},
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.8",
+            "Accept-Language": "bn,en-US;q=0.9,en;q=0.8",
+        },
+        timeout=12,
+    )
+    response.raise_for_status()
+    root = ET.fromstring(response.content)
+    results: list[dict[str, str]] = []
+    for item in root.findall(".//item"):
+        title = (item.findtext("title") or "").strip()
+        url = (item.findtext("link") or "").strip()
+        snippet = BeautifulSoup(
+            item.findtext("description") or "", "html.parser"
+        ).get_text(" ", strip=True)
+        if title and url.startswith(("http://", "https://")):
+            results.append({
+                "title": title,
+                "url": url,
+                "snippet": snippet,
+                "source": "Bing RSS",
+            })
+        if len(results) >= limit:
+            break
+    return results
+
+
 def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
-    """Fallback search using Wikimedia's public MediaWiki API."""
+    """Last-resort topic search using Wikimedia's public MediaWiki API."""
     headers = {
-        "User-Agent": "SLNBrowser/0.2 (personal learning project; contact: none)",
+        "User-Agent": "SLNBrowser/0.3 (personal learning project)",
         "Accept-Language": "bn,en;q=0.8",
     }
     last_error: Exception | None = None
@@ -88,10 +126,11 @@ def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
             "utf8": 1,
         }
         try:
-            response = requests.get(endpoint, params=params, headers=headers, timeout=15)
+            response = requests.get(
+                endpoint, params=params, headers=headers, timeout=12
+            )
             response.raise_for_status()
-            data = response.json()
-            matches = data.get("query", {}).get("search", [])
+            matches = response.json().get("query", {}).get("search", [])
             results = []
             for match in matches:
                 page_title = match.get("title", "").strip()
@@ -99,7 +138,10 @@ def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
                     continue
                 results.append({
                     "title": page_title,
-                    "url": f"https://{language}.wikipedia.org/wiki/{quote_plus(page_title.replace(' ', '_'))}",
+                    "url": (
+                        f"https://{language}.wikipedia.org/wiki/"
+                        f"{quote_plus(page_title.replace(' ', '_'))}"
+                    ),
                     "snippet": BeautifulSoup(
                         match.get("snippet", ""), "html.parser"
                     ).get_text(" ", strip=True),
@@ -107,15 +149,38 @@ def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
                 })
             if results:
                 return results
-        except (requests.RequestException, ValueError) as exc:
+        except (requests.RequestException, ValueError, ET.ParseError) as exc:
             last_error = exc
     if last_error:
         raise last_error
     return []
 
 
+def normalize_url(url: str) -> str:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    path = parts.path.rstrip("/")
+    return urlunsplit((parts.scheme.lower(), host, path, "", ""))
+
+
+def merge_results(
+    groups: list[list[dict[str, str]]], limit: int
+) -> list[dict[str, str]]:
+    merged: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for group in groups:
+        for item in group:
+            key = normalize_url(item["url"])
+            if key and key not in seen:
+                seen.add(key)
+                merged.append(item)
+            if len(merged) >= limit:
+                return merged
+    return merged
+
+
 def make_summary(results: list[dict[str, str]]) -> str:
-    """Create a transparent extractive overview; this is not an AI-generated answer."""
+    """Create a transparent extractive overview; this is not AI-generated."""
     snippets = []
     for item in results:
         snippet = " ".join(item.get("snippet", "").split())
@@ -132,23 +197,43 @@ def search(payload: SearchRequest) -> dict[str, Any]:
     if not query:
         raise HTTPException(status_code=400, detail="Search query cannot be empty.")
 
-    try:
-        results = search_duckduckgo(query, payload.limit)
-        provider = "DuckDuckGo"
-        if not results:
+    provider_errors: list[str] = []
+    groups: list[list[dict[str, str]]] = []
+
+    # Run the two web-search sources concurrently to reduce waiting time.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = {
+            executor.submit(search_duckduckgo, query, payload.limit): "DuckDuckGo",
+            executor.submit(search_bing_rss, query, payload.limit): "Bing RSS",
+        }
+        for future in as_completed(futures):
+            source_name = futures[future]
+            try:
+                found = future.result()
+                if found:
+                    groups.append(found)
+            except (requests.RequestException, ValueError, ET.ParseError) as exc:
+                provider_errors.append(f"{source_name}: {type(exc).__name__}")
+
+    results = merge_results(groups, payload.limit)
+    if results:
+        sources = list(dict.fromkeys(item["source"] for item in results))
+        provider = " + ".join(sources)
+    else:
+        try:
             results = search_wikipedia(query, payload.limit)
             provider = "Wikipedia fallback" if results else "none"
-    except requests.RequestException as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Search providers could not be reached. Check your internet connection and try again.",
-        ) from exc
+        except (requests.RequestException, ValueError, ET.ParseError) as exc:
+            provider_errors.append(f"Wikipedia: {type(exc).__name__}")
+            results = []
+            provider = "none"
 
     if not results:
-        raise HTTPException(
-            status_code=503,
-            detail="No results are available from DuckDuckGo or Wikipedia right now.",
+        detail = (
+            "এই মুহূর্তে DuckDuckGo, Bing ও Wikipedia থেকে ফলাফল পাওয়া যায়নি। "
+            "ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
         )
+        raise HTTPException(status_code=503, detail=detail)
 
     return {
         "query": query,
@@ -156,4 +241,5 @@ def search(payload: SearchRequest) -> dict[str, Any]:
         "provider": provider,
         "summary": make_summary(results),
         "results": results,
+        "sources_used": list(dict.fromkeys(item["source"] for item in results)),
     }
