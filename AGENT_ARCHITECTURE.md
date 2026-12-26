@@ -6,7 +6,7 @@ Build a mobile-first autonomous web agent for SLN Browser. The default local sea
 
 ## Reference review and licensing
 
-The public repository `tinyfish-io/tinyfish-cookbook` was inspected. Its root LICENSE is MIT (Copyright 2026 TinyFish). The cookbook README describes a layered workflow: Search, Fetch, Agent, Browser. The Research Sentry example demonstrates parallel source collection, aggregation/deduplication, progress streaming, and typed errors, but its implementation calls TinyFish services. Those service calls and TinyFish-specific SDK integrations are not part of SLN's implementation.
+The public repository `tinyfish-io/tinyfish-cookbook` was inspected. Its root LICENSE is MIT (Copyright 2026 TinyFish). The cookbook README describes a layered workflow: Search, Fetch, Agent, Browser. The Research Sentry example demonstrates parallel source collection, aggregation/deduplication, progress streaming, and typed errors. SLN independently implements those patterns and separately integrates the official TinyAgent API through a small server-side REST adapter; it does not copy TinyFish-specific cookbook code or require its SDK.
 
 If code is copied from the MIT-licensed cookbook in the future, retain the required copyright and license notice with the copied portions. Prefer independently implementing the general patterns described here.
 
