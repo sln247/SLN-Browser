@@ -1135,7 +1135,7 @@ def _agent_run_execute_inner(
                 "agent_mode": hybrid_result["agent_mode"],
                 "limits": hybrid_result["limits"],
                 "errors": [],
-                "note": "Hybrid AI Planner অনুমোদিত read-only Search ও Browser tools ব্যবহার করেছে। API/tool failure হলে বিদ্যমান Rule-Based workflow fallback হিসেবে থাকে। কোনো login, form submission বা website mutation করা হয়নি।"
+                "note": "Hybrid AI Planner bounded Search ও Browser tools ব্যবহার করেছে। কোনো form submit-এর আগে আলাদা user approval বাধ্যতামূলক; login/payment/high-risk form block করা হয়। API/tool failure হলে বিদ্যমান Rule-Based workflow fallback হিসেবে থাকে।"
             }
 
     check_cancelled()
