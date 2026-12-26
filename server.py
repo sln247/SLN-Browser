@@ -472,8 +472,11 @@ def search(payload: SearchRequest) -> dict[str, Any]:
         for name in ("Bing RSS", "DuckDuckGo", "Google News RSS", "Wikipedia")
         if name in provider_groups
     ]
-    results = merge_results(ordered_groups, 40)
-    results = filter_relevant_results(query, results)
+    provider_counts = {name: len(items) for name, items in provider_groups.items()}
+    merged_results = merge_results(ordered_groups, 40)
+    merged_count = len(merged_results)
+    results = filter_relevant_results(query, merged_results)
+    filtered_count = len(results)
     if results:
         results = results[:payload.limit]
         sources = list(dict.fromkeys(item["source"] for item in results))
@@ -496,6 +499,11 @@ def search(payload: SearchRequest) -> dict[str, Any]:
         "summary": make_summary(results),
         "results": results,
         "sources_used": list(dict.fromkeys(item["source"] for item in results)),
+        "search_diagnostics": {
+            "provider_counts": provider_counts,
+            "merged_before_relevance": merged_count,
+            "after_general_relevance": filtered_count,
+        },
     }
 
 
@@ -620,6 +628,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
         try:
             search_data = search(SearchRequest(q=search_query, limit=20))
             candidates = search_data["results"]
+            search_diagnostics = search_data.get("search_diagnostics", {})
             # Rank and discard candidates with no meaningful title/snippet overlap.
             ranked_candidates = []
             for position, candidate in enumerate(candidates):
@@ -638,7 +647,23 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
                 )
             ]
             candidates = [row[2] for row in positive_candidates[:20]]
-            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল পাওয়া গেছে; এর মধ্যে {len(positive_candidates)}টি শিরোনাম/সারাংশে বিষয়ের মিল পেয়েছে; সর্বোচ্চ {min(12, max(target_pages * 2, target_pages))}টি উৎস বিবেচনা; লক্ষ্য {target_pages}টি প্রাসঙ্গিক পেজ'})
+            provider_counts = search_diagnostics.get("provider_counts", {})
+            provider_summary = ", ".join(
+                f"{name}: {count}" for name, count in sorted(provider_counts.items())
+            ) or "provider breakdown unavailable"
+            steps.append({
+                "action": "search", "status": "completed",
+                "detail": (
+                    f'{len(search_data["results"])}টি ফলাফল পাওয়া গেছে; '
+                    f'Agent relevance pass={len(positive_candidates)}, '
+                    f'reject={len(search_data["results"]) - len(positive_candidates)}; '
+                    f'provider: {provider_summary}; '
+                    f'general relevance-এর আগে merged={search_diagnostics.get("merged_before_relevance", "n/a")}, '
+                    f'পরে={search_diagnostics.get("after_general_relevance", "n/a")}; '
+                    f'সর্বোচ্চ {min(12, max(target_pages * 2, target_pages))}টি উৎস বিবেচনা; '
+                    f'লক্ষ্য {target_pages}টি প্রাসঙ্গিক পেজ'
+                )
+            })
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
