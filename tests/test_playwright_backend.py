@@ -53,6 +53,18 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
                 asyncio.run(backend.create_interactive_session("https://example.com"))
         self.assertEqual(caught.exception.status_code, 503)
 
+    def test_sync_bridge_runs_playwright_coroutines_on_one_dedicated_thread(self):
+        import threading
+
+        async def thread_name():
+            return threading.current_thread().name
+
+        self.assertEqual(
+            backend.run_browser_coroutine(thread_name(), timeout=5),
+            "sln-playwright-loop",
+        )
+        backend.stop_browser_loop()
+
     def test_selector_validation_rejects_empty_and_oversized_selectors(self):
         with self.assertRaises(HTTPException):
             backend.validate_selector("   ")
