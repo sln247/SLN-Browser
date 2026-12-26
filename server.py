@@ -919,7 +919,7 @@ def _agent_run_execute_inner(
     cancel_event: threading.Event | None = None,
     resume_findings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Run a bounded, read-only task using the selected SLN browser backend."""
+    """Run a bounded, non-submitting task using the selected SLN browser backend."""
     task = payload.task.strip()
 
     def open_agent_page(url: str) -> dict[str, Any]:
