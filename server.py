@@ -324,7 +324,7 @@ def agent_search_query(task: str) -> str:
         "much", "tell", "list", "explain", "and", "the", "is",
     }
     tokens = []
-    for token in re.findall(r"[^\\W_]+", task.lower(), flags=re.UNICODE):
+    for token in re.findall(r"[^\W_]+", task.lower(), flags=re.UNICODE):
         if len(token) <= 1 or token in ignored:
             continue
         for suffix in ("সমূহ", "গুলো", "গুলি", "টির", "এর", "ের", "তে", "টি", "টা"):
