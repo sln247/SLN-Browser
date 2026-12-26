@@ -15,6 +15,29 @@ MAX_TEXT_CHARS = 18_000
 _sessions: dict[str, "BrowserSession"] = {}
 
 
+def _read_limited_response(response: requests.Response) -> tuple[bytes, str, str, str]:
+    """Read and close a response without buffering an unbounded body."""
+    try:
+        response.raise_for_status()
+        chunks: list[bytes] = []
+        size = 0
+        for chunk in response.iter_content(65536):
+            if not chunk:
+                continue
+            size += len(chunk)
+            if size > MAX_HTML_BYTES:
+                raise HTTPException(413, "পেজটি 2 MB সীমা অতিক্রম করেছে।")
+            chunks.append(chunk)
+        return (
+            b"".join(chunks),
+            response.headers.get("content-type", ""),
+            response.url,
+            response.encoding or "utf-8",
+        )
+    finally:
+        response.close()
+
+
 def validate_public_url(url: str) -> str:
     parts = urlsplit(url.strip())
     if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -68,19 +91,7 @@ class BrowserSession:
         if response.is_redirect or response.is_permanent_redirect:
             response.close()
             raise HTTPException(502, "অতিরিক্ত redirect বন্ধ করা হয়েছে।")
-        response.raise_for_status()
-        chunks = []
-        size = 0
-        for chunk in response.iter_content(65536):
-            size += len(chunk)
-            if size > MAX_HTML_BYTES:
-                response.close()
-                raise HTTPException(413, "পেজটি 2 MB সীমা অতিক্রম করেছে।")
-            chunks.append(chunk)
-        raw = b"".join(chunks)
-        encoding = response.encoding or "utf-8"
-        content_type = response.headers.get("content-type", "")
-        response.close()
+        raw, content_type, final_url, encoding = _read_limited_response(response)
         if "html" not in content_type.lower() and b"<html" not in raw[:2048].lower():
             raise HTTPException(415, "এই প্রাথমিক Browser Engine শুধু HTML পেজ পড়তে পারে।")
         self.url = current
@@ -139,22 +150,19 @@ class BrowserSession:
             if len(key) > 120 or len(str(value)) > 2000:
                 raise HTTPException(400, "ফর্মের field সীমা অতিক্রম করেছে।")
             data[key] = str(value)
+        if len(data) > 40:
+            raise HTTPException(400, "ফর্মে সর্বোচ্চ ৪০টি field পাঠানো যাবে।")
         if method == "post":
-            response = self.http.post(action, data=data, timeout=(8, 18), allow_redirects=False)
+            response = self.http.post(action, data=data, timeout=(8, 18), allow_redirects=False, stream=True)
         else:
-            response = self.http.get(action, params=data, timeout=(8, 18), allow_redirects=False)
+            response = self.http.get(action, params=data, timeout=(8, 18), allow_redirects=False, stream=True)
         if response.is_redirect or response.is_permanent_redirect:
             location = response.headers.get("location")
             response.close()
             if not location:
                 raise HTTPException(502, "ফর্ম জমার redirect ঠিকানা পাওয়া যায়নি।")
             return self.open(urljoin(action, location))
-        response.raise_for_status()
-        raw = response.content
-        content_type = response.headers.get("content-type", "")
-        final_url = response.url
-        encoding = response.encoding or "utf-8"
-        response.close()
+        raw, content_type, final_url, encoding = _read_limited_response(response)
         if "html" not in content_type.lower() and b"<html" not in raw[:2048].lower():
             raise HTTPException(415, "ফর্মের উত্তরটি HTML পেজ নয়।")
         self.url = validate_public_url(final_url)
