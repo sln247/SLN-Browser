@@ -498,9 +498,9 @@ async def inspect_form_submit(session_id: str, selector: str) -> dict[str, Any]:
                         tag, type,
                         text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 180),
                         page_url: location.href,
-                        action_url: form ? (el.formAction || form.action || location.href) : '',
-                        method: form ? String(el.formMethod || form.method || 'get').toUpperCase() : '',
-                        target: form ? (el.formTarget || form.target || '') : '',
+                        action_url: form ? (el.hasAttribute('formaction') ? el.formAction : (form.action || location.href)) : '',
+                        method: form ? String(el.hasAttribute('formmethod') ? el.formMethod : (form.method || 'get')).toUpperCase() : '',
+                        target: form ? (el.hasAttribute('formtarget') ? el.formTarget : (form.target || '')) : '',
                         form_text: formText,
                         in_form: Boolean(form),
                         visible: (() => {
