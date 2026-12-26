@@ -129,5 +129,58 @@ class HybridPlannerTests(unittest.TestCase):
         self.assertEqual(result["steps"][0]["status"], "failed")
 
 
+
+    def test_gemini_model_selects_search_then_returns_answer(self):
+        function_call = {
+            "name": "search_web",
+            "id": "gemini-call-1",
+            "args": {"query": "বাংলাদেশ"},
+        }
+        search_response = Mock()
+        search_response.raise_for_status.return_value = None
+        search_response.json.return_value = {
+            "candidates": [{
+                "content": {"role": "model", "parts": [{"functionCall": function_call}]}
+            }]
+        }
+        final_response = Mock()
+        final_response.raise_for_status.return_value = None
+        final_response.json.return_value = {
+            "candidates": [{
+                "content": {"role": "model", "parts": [{"text": "Gemini-এর উৎসভিত্তিক উত্তর"}]}
+            }]
+        }
+        search_fn = Mock(return_value=[{
+            "title": "বাংলাদেশ", "url": "https://example.com",
+            "snippet": "তথ্য", "source": "Test",
+        }])
+        with patch.dict(os.environ, {
+            "SLN_AI_PROVIDER": "gemini",
+            "GEMINI_API_KEY": "gemini-test-key",
+        }, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                search_response, final_response
+            ]) as post:
+                result = agent_hybrid.run_hybrid_agent(
+                    "বাংলাদেশ সম্পর্কে জানাও", search_fn, lambda url: {}
+                )
+
+        self.assertEqual(result["answer"], "Gemini-এর উৎসভিত্তিক উত্তর")
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(result["agent_mode"], "hybrid_ai")
+        search_fn.assert_called_once_with("বাংলাদেশ", 5)
+        self.assertEqual(post.call_count, 2)
+        first_payload = post.call_args_list[0].kwargs["json"]
+        self.assertEqual(first_payload["systemInstruction"]["parts"][0]["text"], agent_hybrid.INSTRUCTIONS)
+        self.assertEqual(first_payload["tools"][0]["functionDeclarations"][0]["name"], "search_web")
+        self.assertEqual(post.call_args_list[0].kwargs["headers"]["x-goog-api-key"], "gemini-test-key")
+        second_contents = post.call_args_list[1].kwargs["json"]["contents"]
+        self.assertTrue(any(
+            part.get("functionResponse", {}).get("name") == "search_web"
+            for content in second_contents if content.get("role") == "function"
+            for part in content.get("parts", [])
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
