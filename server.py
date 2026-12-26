@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from browser_engine import close_session, get_session
+from browser_backends import get_browser_backend
 from agent_planner import build_agent_plan
 from playwright_backend import (
     click_interactive,
@@ -838,45 +839,35 @@ def _agent_run_execute_inner(
     """Run a bounded, read-only task using the selected SLN browser backend."""
     task = payload.task.strip()
 
+    browser_backend = get_browser_backend(payload.browser_engine)
+
     def open_agent_page(url: str) -> dict[str, Any]:
+        page = browser_backend.open_page(url)
         if payload.browser_engine == "playwright_cdp":
-            page = run_browser_coroutine(create_interactive_session(url), timeout=45)
             session_id = page.get("session_id")
             if isinstance(session_id, str):
                 interactive_sessions.append(session_id)
-            return page
-        return get_session().open(url)
+        return page
 
     def click_agent_link(session_id: str, index: int) -> dict[str, Any]:
-        if payload.browser_engine == "playwright_cdp":
-            return run_browser_coroutine(
-                click_interactive(session_id, index=index),
-                timeout=30,
-            )
-        return get_session(session_id).click(index)
+        return browser_backend.click_link(session_id, index)
 
     def close_agent_page(page: dict[str, Any]) -> None:
         if payload.browser_engine != "playwright_cdp":
             return
         session_id = page.get("session_id")
-        if not isinstance(session_id, str):
-            return
         try:
-            run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+            browser_backend.close_page(page)
         except Exception:
             pass
-        try:
-            interactive_sessions.remove(session_id)
-        except ValueError:
-            pass
+        if isinstance(session_id, str):
+            try:
+                interactive_sessions.remove(session_id)
+            except ValueError:
+                pass
 
     def scroll_agent_page(session_id: str, delta_y: int) -> dict[str, Any]:
-        if payload.browser_engine != "playwright_cdp":
-            raise HTTPException(400, "SLN Local HTTP browser scroll সমর্থন করে না।")
-        return run_browser_coroutine(
-            scroll_interactive(session_id, delta_y),
-            timeout=30,
-        )
+        return browser_backend.scroll_page(session_id, delta_y)
 
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
