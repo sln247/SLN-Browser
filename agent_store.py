@@ -61,6 +61,27 @@ def create_run(task: str) -> str:
     return run_id
 
 
+def update_run_progress(run_id: str, steps: list[dict[str, Any]]) -> None:
+    """Persist bounded, user-visible steps while a run is still executing."""
+    _initialize()
+    payload = json.dumps(
+        {"steps": steps[-100:], "progress": True},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    if len(payload.encode("utf-8")) > 64_000:
+        payload = json.dumps(
+            {"steps": steps[-20:], "progress": True, "truncated": True},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    with _LOCK, _connect() as db:
+        db.execute(
+            "UPDATE agent_runs SET updated_at=?, result_json=? WHERE id=? AND status='running'",
+            (_now(), payload, run_id),
+        )
+
+
 def finish_run(run_id: str, status: str, result: dict[str, Any]) -> None:
     _initialize()
     allowed = {"completed", "partial", "failed"}
