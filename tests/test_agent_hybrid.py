@@ -19,6 +19,20 @@ class HybridPlannerTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertIsNone(agent_hybrid.run_hybrid_agent("find something", lambda q, n: [], lambda u: {}))
 
+    def test_hybrid_planner_checks_cancellation_after_provider_response(self):
+        from server import AgentRunCancelled
+
+        cancel_check = Mock(side_effect=[None, AgentRunCancelled()])
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", return_value=api_response([])) as post:
+                with self.assertRaises(AgentRunCancelled):
+                    agent_hybrid.run_hybrid_agent(
+                        "research", lambda q, n: [], lambda url: {},
+                        cancel_check=cancel_check,
+                    )
+        post.assert_called_once()
+        self.assertEqual(cancel_check.call_count, 2)
+
     def test_model_selects_search_then_returns_answer(self):
         tool_call = {
             "type": "function_call", "name": "search_web",
