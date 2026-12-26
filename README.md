@@ -6,9 +6,9 @@ A lightweight, mobile-first Bangla/English web-search interface with a small Fas
 
 - Responsive search page for Android and desktop browsers
 - Bangla and English search queries
-- DuckDuckGo HTML and Bing RSS queried concurrently; Google News RSS is added for explicit news searches
+- DuckDuckGo HTML and Bing RSS queried concurrently; Wikipedia is also queried for general topic searches; Google News RSS is added for explicit news searches
 - Duplicate result URLs removed before results are displayed
-- Wikipedia (Bangla, then English) used as a fallback when web search sources return no results
+- Wikipedia (Bangla, then English) supplements general topic searches and remains a fallback source
 - Each result identifies its source\n- RSS publication dates are displayed when the source provides them\n- News searches and general web searches receive separate result headings\n- Duplicate result URLs and exact duplicate titles are filtered
 - Recent searches stored locally in the browser
 - Extractive snippet overview (not an AI-generated answer)
