@@ -103,3 +103,26 @@ Set these variables in the server environment (never in the browser frontend or 
 - `OPENAI_MODEL` — optional model override; defaults to `gpt-6.3-astra`.
 
 The REST fallback sends only the task and bounded page evidence to `https://api.openai.com/v1/responses`, uses a 35-second request timeout, disables response storage, and falls back to the deterministic answer path on API/network errors. A working API key, model entitlement, network access, and billing are still required. The live API path must be tested with the user's own key; unit tests mock the HTTP response.
+
+
+## Hybrid AI Planning (experimental)
+
+When `OPENAI_API_KEY` is configured on the server, `POST /api/agent/run` can use the
+optional Hybrid AI Planner. The model dynamically chooses between two application-owned,
+read-only tools: `search_web` (SLN's existing search endpoint) and `open_page` (SLN's
+validated HTTP Browser Engine). It can inspect tool results and choose a next step, rather
+than following only the fixed Rule Planner sequence.
+
+The deterministic Rule-Based Planner remains in place as the safety controller and fallback.
+The model cannot make arbitrary network requests or execute JavaScript. The current limits
+are four model turns, six tool calls, four opened pages, and 14,000 characters of collected
+page evidence. URL validation, redirect validation, response-size limits and request timeouts
+remain enforced by the Browser Engine. The model is not allowed to log in, submit forms,
+purchase, post, delete, or modify websites. Page content is treated as untrusted evidence.
+
+The Hybrid AI path uses the official OpenAI Responses API function-calling flow through the
+already-required `requests` package; no new mandatory dependency is added. If the API is
+disabled, unavailable, or returns an unusable response, the existing deterministic Agent
+workflow runs instead. Configure `OPENAI_API_KEY` and optional `OPENAI_MODEL` only in the
+server environment. Unit tests mock API responses; a live API call and Android/Termux runtime
+have not been verified by those tests.
