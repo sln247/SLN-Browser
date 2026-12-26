@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 import re
 import time
 import threading
+import uuid
 from email.utils import parsedate_to_datetime
 
 import requests
@@ -35,6 +36,10 @@ APP_VERSION = "0.7.0-dev"
 
 _AGENT_CANCEL_LOCK = threading.RLock()
 _AGENT_CANCEL_EVENTS: dict[str, threading.Event] = {}
+_AGENT_APPROVAL_EVENTS: dict[str, threading.Event] = {}
+_AGENT_PENDING_ACTIONS: dict[str, dict[str, Any]] = {}
+_AGENT_APPROVAL_DECISIONS: dict[str, bool | None] = {}
+AGENT_APPROVAL_TIMEOUT_SECONDS = 120
 
 
 class AgentRunCancelled(Exception):
@@ -593,6 +598,11 @@ class BrowserFormRequest(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     index: int = Field(ge=0, le=29)
     fields: dict[str, str] = Field(default_factory=dict)
+
+
+class AgentApprovalRequest(BaseModel):
+    request_id: str = Field(min_length=32, max_length=32)
+    decision: Literal["approve", "reject"]
 
 
 class AgentPlanRequest(BaseModel):
