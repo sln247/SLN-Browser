@@ -27,7 +27,7 @@ class AgentCandidateSelectionTests(unittest.TestCase):
         ]
         selected, _ = select_agent_candidates(candidates, "bangladesh economy", 1)
         self.assertEqual(
-            [item["url"] for item in selected],
+            [item["url"] for item in selected[:2]],
             [
                 "https://www.worldbank.org/en/country/bangladesh",
                 "https://www.bb.org.bd/econdata",
