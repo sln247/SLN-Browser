@@ -6,11 +6,12 @@ the existing Browser Engine remain the execution/security boundary.
 from __future__ import annotations
 
 import json
-from concurrent.futures import ThreadPoolExecutor
 import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 import requests
+from fastapi import HTTPException
 
 from ai_provider import provider_api_key, provider_model, selected_ai_provider
 
