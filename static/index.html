@@ -150,10 +150,10 @@
           const part = await reader.read();
           if (part.done) break;
           buffer += decoder.decode(part.value, { stream: true });
-          const events = buffer.split(/\\r?\\n\\r?\\n/);
+          const events = buffer.split(/\r?\n\r?\n/);
           buffer = events.pop() || "";
           for (const raw of events) {
-            const dataLine = raw.split(/\\r?\\n/).find(line => line.startsWith("data:"));
+            const dataLine = raw.split(/\r?\n/).find(line => line.startsWith("data:"));
             if (!dataLine) continue;
             let item;
             try { item = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
@@ -170,10 +170,10 @@
                 agentResult.append(a);
               }
             } else if (item.type === "PROGRESS") {
-              agentStatus.textContent += "\\n• " + (item.purpose || "কাজ চলছে…");
+              agentStatus.textContent += "\n• " + (item.purpose || "কাজ চলছে…");
             } else if (item.type === "COMPLETE") {
               finalSeen = true;
-              agentStatus.textContent += "\\nসমাপ্ত: " + (item.status || "unknown");
+              agentStatus.textContent += "\nসমাপ্ত: " + (item.status || "unknown");
               const pre = document.createElement("pre");
               pre.id = "agentResult";
               pre.textContent = JSON.stringify(item.result ?? item.error ?? item, null, 2);
@@ -181,7 +181,7 @@
             }
           }
         }
-        if (!finalSeen) agentStatus.textContent += "\\nসংযোগ শেষ হয়েছে; সম্পূর্ণ ফলাফল পাওয়া যায়নি।";
+        if (!finalSeen) agentStatus.textContent += "\nসংযোগ শেষ হয়েছে; সম্পূর্ণ ফলাফল পাওয়া যায়নি।";
       } catch (error) {
         agentStatus.textContent = "দুঃখিত: " + error.message;
       } finally {
