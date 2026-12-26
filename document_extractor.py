@@ -28,7 +28,7 @@ def extract_pdf(data: bytes) -> str:
                 break
             chunks.append(text[:remaining])
             total += min(len(text), remaining)
-        result = "\\n".join(chunks).strip()
+        result = "\n".join(chunks).strip()
         if not result:
             raise HTTPException(422, "PDF-এ পাঠযোগ্য text পাওয়া যায়নি; এটি scanned PDF হতে পারে।")
         return result
@@ -60,7 +60,7 @@ def extract_docx(data: bytes) -> str:
                 paragraphs.append(value.strip())
             if sum(map(len, paragraphs)) >= MAX_EXTRACTED_CHARS:
                 break
-        result = "\\n".join(paragraphs)[:MAX_EXTRACTED_CHARS].strip()
+        result = "\n".join(paragraphs)[:MAX_EXTRACTED_CHARS].strip()
         if not result:
             raise HTTPException(422, "DOCX-এ পাঠযোগ্য text পাওয়া যায়নি।")
         return result
