@@ -31,6 +31,27 @@ class AgentStoreTests(unittest.TestCase):
         self.assertEqual(record["status"], "completed")
         self.assertEqual(record["result"]["findings"][0]["title"], "Example")
 
+    def test_running_run_persists_live_progress_without_finishing(self):
+        run_id = agent_store.create_run("Research a topic")
+        agent_store.update_run_progress(run_id, [
+            {"action": "search", "status": "running", "detail": "Searching"}
+        ])
+        record = agent_store.read_run(run_id)
+        self.assertEqual(record["status"], "running")
+        self.assertTrue(record["result"]["progress"])
+        self.assertEqual(record["result"]["steps"][0]["action"], "search")
+
+    def test_progress_is_bounded_to_recent_steps(self):
+        run_id = agent_store.create_run("Research a topic")
+        steps = [
+            {"action": "extract", "status": "completed", "detail": str(index)}
+            for index in range(125)
+        ]
+        agent_store.update_run_progress(run_id, steps)
+        record = agent_store.read_run(run_id)
+        self.assertEqual(len(record["result"]["steps"]), 100)
+        self.assertEqual(record["result"]["steps"][-1]["detail"], "124")
+
     def test_unknown_run_returns_none(self):
         self.assertIsNone(agent_store.read_run("missing"))
 
