@@ -26,7 +26,7 @@ class BrowserBackend(Protocol):
 
     def scroll_page(self, session_id: str, delta_y: int) -> dict[str, Any]: ...
 
-    def close_page(self, page: dict[str, Any]) -> None: ...
+    def close_session(self, session_id: str) -> bool: ...
 
 
 class LocalHTTPBrowserBackend:
@@ -44,9 +44,8 @@ class LocalHTTPBrowserBackend:
     def scroll_page(self, session_id: str, delta_y: int) -> dict[str, Any]:
         raise HTTPException(400, "SLN Local HTTP browser scroll সমর্থন করে না।")
 
-    def close_page(self, page: dict[str, Any]) -> None:
-        # Keep Local HTTP sessions available to the Browser workspace.
-        return None
+    def close_session(self, session_id: str) -> bool:
+        return close_session(session_id)
 
 
 class PlaywrightCDPBrowserBackend:
@@ -70,11 +69,10 @@ class PlaywrightCDPBrowserBackend:
             timeout=30,
         )
 
-    def close_page(self, page: dict[str, Any]) -> None:
-        session_id = page.get("session_id")
-        if not isinstance(session_id, str):
-            return
-        run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+    def close_session(self, session_id: str) -> bool:
+        return bool(
+            run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+        )
 
 
 def get_browser_backend(engine_id: str) -> BrowserBackend:

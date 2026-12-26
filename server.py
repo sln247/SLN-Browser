@@ -816,55 +816,53 @@ def select_agent_candidates(
 
 
 def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
-    """Run a task and always release interactive sessions created for this run."""
+    """Run a task and release every browser session created by this Agent run."""
     if payload.browser_engine == "playwright_cdp":
         status = interactive_browser_status()
         if not status["available"]:
             raise HTTPException(503, status["reason"] or "SLN Interactive browser চালু নেই।")
-    interactive_sessions: list[str] = []
+    browser_backend = get_browser_backend(payload.browser_engine)
+    agent_sessions: list[str] = []
     try:
-        return _agent_run_execute_inner(payload, interactive_sessions)
+        return _agent_run_execute_inner(payload, agent_sessions, browser_backend)
     finally:
-        for session_id in dict.fromkeys(interactive_sessions):
+        for session_id in dict.fromkeys(agent_sessions):
             try:
-                run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+                browser_backend.close_session(session_id)
             except Exception:
                 pass
 
 
 def _agent_run_execute_inner(
     payload: AgentPlanRequest,
-    interactive_sessions: list[str],
+    agent_sessions: list[str],
+    browser_backend: Any,
 ) -> dict[str, Any]:
     """Run a bounded, read-only task using the selected SLN browser backend."""
     task = payload.task.strip()
 
-    browser_backend = get_browser_backend(payload.browser_engine)
-
     def open_agent_page(url: str) -> dict[str, Any]:
         page = browser_backend.open_page(url)
-        if payload.browser_engine == "playwright_cdp":
-            session_id = page.get("session_id")
-            if isinstance(session_id, str):
-                interactive_sessions.append(session_id)
+        session_id = page.get("session_id")
+        if isinstance(session_id, str):
+            agent_sessions.append(session_id)
         return page
 
     def click_agent_link(session_id: str, index: int) -> dict[str, Any]:
         return browser_backend.click_link(session_id, index)
 
     def close_agent_page(page: dict[str, Any]) -> None:
-        if payload.browser_engine != "playwright_cdp":
-            return
         session_id = page.get("session_id")
+        if not isinstance(session_id, str):
+            return
         try:
-            browser_backend.close_page(page)
+            browser_backend.close_session(session_id)
         except Exception:
             pass
-        if isinstance(session_id, str):
-            try:
-                interactive_sessions.remove(session_id)
-            except ValueError:
-                pass
+        try:
+            agent_sessions.remove(session_id)
+        except ValueError:
+            pass
 
     def scroll_agent_page(session_id: str, delta_y: int) -> dict[str, Any]:
         return browser_backend.scroll_page(session_id, delta_y)
@@ -894,12 +892,12 @@ def _agent_run_execute_inner(
             scroll_fn=scroll_agent_page if payload.browser_engine == "playwright_cdp" else None,
         )
         if hybrid_result is None and payload.browser_engine == "playwright_cdp":
-            for session_id in dict.fromkeys(interactive_sessions):
+            for session_id in dict.fromkeys(agent_sessions):
                 try:
-                    run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+                    browser_backend.close_session(session_id)
                 except Exception:
                     pass
-            interactive_sessions.clear()
+            agent_sessions.clear()
         if hybrid_result:
             hybrid_steps = [
                 {"action": "hybrid_planning", "status": "completed",

@@ -68,6 +68,26 @@ class AgentBrowserEngineRoutingTests(unittest.TestCase):
         self.assertEqual(len(result["findings"]), 1, result)
         self.assertEqual(calls, ["create_interactive_session", "close_interactive_session"])
 
+    def test_local_agent_closes_its_http_session_after_reading(self):
+        import os
+
+        payload = server.AgentPlanRequest(task="https://example.com")
+        page = {
+            "session_id": "b" * 32,
+            "engine": "local",
+            "url": "https://example.com",
+            "title": "Example Domain",
+            "text": "Example Domain",
+            "links": [],
+        }
+        session = SimpleNamespace(open=lambda url: page)
+        with patch.dict(os.environ, {}, clear=True):
+            with patch("browser_backends.get_session", return_value=session):
+                with patch("browser_backends.close_session", return_value=True) as close:
+                    result = server._agent_run_execute(payload)
+        self.assertEqual(len(result["findings"]), 1, result)
+        close.assert_called_once_with("b" * 32)
+
     def test_remote_agent_request_cannot_control_interactive_browser(self):
         payload = server.AgentPlanRequest(
             task="https://example.com খুলে পড়ো",
