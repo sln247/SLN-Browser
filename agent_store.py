@@ -6,21 +6,28 @@ import os
 import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 _DB_PATH = Path(os.environ.get("SLN_AGENT_DB", "sln_agent.sqlite3"))
 _LOCK = threading.RLock()
 
 
-def _connect() -> sqlite3.Connection:
+@contextmanager
+def _connect() -> Iterator[sqlite3.Connection]:
     _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(str(_DB_PATH), timeout=10)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA journal_mode=WAL")
-    connection.execute("PRAGMA busy_timeout=10000")
-    return connection
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA busy_timeout=10000")
+        # sqlite3's connection context manager commits or rolls back, but does not close.
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def _now() -> str:

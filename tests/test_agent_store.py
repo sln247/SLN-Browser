@@ -1,5 +1,6 @@
 """Tests for the persistent Agent run store."""
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,6 +33,32 @@ class AgentStoreTests(unittest.TestCase):
 
     def test_unknown_run_returns_none(self):
         self.assertIsNone(agent_store.read_run("missing"))
+
+    def test_connection_is_closed_after_success(self):
+        with agent_store._connect() as db:
+            connection = db
+        with self.assertRaises(sqlite3.ProgrammingError):
+            connection.execute("SELECT 1")
+
+    def test_connection_rolls_back_and_closes_after_error(self):
+        agent_store._initialize()
+        with self.assertRaisesRegex(RuntimeError, "force rollback"):
+            with agent_store._connect() as db:
+                db.execute(
+                    "INSERT INTO agent_runs(id, task, status, created_at, updated_at) "
+                    "VALUES(?,?,?,?,?)",
+                    ("rollback-test", "test", "running", "now", "now"),
+                )
+                connection = db
+                raise RuntimeError("force rollback")
+        with self.assertRaises(sqlite3.ProgrammingError):
+            connection.execute("SELECT 1")
+        with agent_store._connect() as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM agent_runs WHERE id=?",
+                ("rollback-test",),
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
 
 
 if __name__ == "__main__":
