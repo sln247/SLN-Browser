@@ -44,7 +44,7 @@
 
     <div id="status" role="status" aria-live="polite">ওয়েবে খুঁজতে উপরের বক্সে লিখুন।</div>
     <section id="results" aria-label="Search results"></section>
-    <footer>SLN Browser · Starter version 0.1.0</footer>
+    <footer>SLN Browser · Starter version 0.2.0</footer>
   </main>
 
   <script>
@@ -81,7 +81,8 @@
           const title = document.createElement("strong");
           title.textContent = item.title;
           const url = document.createElement("small");
-          url.textContent = item.url;
+          try { url.textContent = new URL(item.url).hostname; } catch { url.textContent = item.url; }
+          if (item.source) url.textContent += " · " + item.source;
           const snippet = document.createElement("p");
           snippet.textContent = item.snippet;
           link.append(title, url, snippet);
