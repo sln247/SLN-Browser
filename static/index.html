@@ -650,7 +650,7 @@
       runSteps.replaceChildren();
       runFindings.replaceChildren();
       try {
-        const response = await fetch("/api/agent/run", {
+        const startResponse = await fetch("/api/agent/start", {
           method:"POST",
           headers:{"Content-Type":"application/json"},
           body:JSON.stringify({
@@ -658,12 +658,49 @@
             browser_engine:useInteractive ? "playwright_cdp" : "local"
           })
         });
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.detail || "Agent task failed");
+        if (!startResponse.ok) {
+          const errorData = await startResponse.json();
+          throw new Error(errorData.detail || "Agent task could not start");
         }
-        const data = await response.json();
-        runStatus.textContent = "অবস্থা: " + data.status + " · " + data.planner;
+        const started = await startResponse.json();
+        if (!started.run_id) throw new Error("Agent run ID পাওয়া যায়নি।");
+        runStatus.textContent = "Agent চালু হয়েছে · Run " + started.run_id.slice(0, 8);
+        let data = null;
+        let lastProgressCount = 0;
+        for (let poll = 0; poll < 900; poll += 1) {
+          const progressResponse = await fetch(
+            "/api/agent/history/" + encodeURIComponent(started.run_id),
+            {cache:"no-store"}
+          );
+          if (!progressResponse.ok) throw new Error("Agent progress পাওয়া যায়নি।");
+          const record = await progressResponse.json();
+          const progress = record.result || {};
+          const liveSteps = progress.steps || [];
+          if (liveSteps.length !== lastProgressCount) {
+            runSteps.replaceChildren();
+            const liveHeading = document.createElement("h3");
+            liveHeading.textContent = "লাইভ কাজের ধাপ";
+            runSteps.append(liveHeading);
+            for (const step of liveSteps) {
+              const line = document.createElement("p");
+              const marker = step.status === "failed" ? "✕ " : step.status === "skipped" ? "– " : step.status === "running" ? "… " : "✓ ";
+              line.textContent = marker + (step.action || "Agent") + " — " + (step.detail || "");
+              line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
+              runSteps.append(line);
+            }
+            lastProgressCount = liveSteps.length;
+          }
+          runStatus.textContent = "অবস্থা: " + record.status + " · " + liveSteps.length + "টি ধাপ সম্পন্ন/চলমান";
+          if (record.status !== "running") {
+            data = {...progress, status:record.status, run_id:started.run_id};
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 800));
+        }
+        if (!data) throw new Error("Agent নির্ধারিত ১২ মিনিটের মধ্যে ফলাফল দেয়নি। Run ID: " + started.run_id);
+        if (data.error) throw new Error(data.error + " · Run: " + started.run_id);
+        runStatus.textContent = "অবস্থা: " + data.status + " · " + (data.planner || "SLN Agent");
+        runSteps.replaceChildren();
         const stepHeading = document.createElement("h3");
         stepHeading.textContent = "কাজের ধাপ";
         runSteps.append(stepHeading);
