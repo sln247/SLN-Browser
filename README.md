@@ -6,7 +6,7 @@ A lightweight, mobile-first Bangla/English web-search interface with a small Fas
 
 - Responsive search page for Android and desktop browsers
 - Bangla and English search queries
-- DuckDuckGo HTML and Bing RSS queried concurrently
+- DuckDuckGo HTML and Bing RSS queried concurrently; Google News RSS is added for explicit news searches
 - Duplicate result URLs removed before results are displayed
 - Wikipedia (Bangla, then English) used as a fallback when web search sources return no results
 - Each result identifies its source
@@ -39,7 +39,7 @@ Open `http://127.0.0.1:8000` in the Android browser.
 
 ## Search behavior and limitations
 
-DuckDuckGo's public HTML results page and Bing's public RSS search feed are requested in parallel. Both are public interfaces rather than guaranteed commercial search APIs; they may rate-limit, block automated traffic, or change their response formats. SLN Browser merges available results and removes duplicate URLs. If neither web source returns results, it tries the Wikimedia MediaWiki search API in Bangla and then English.
+DuckDuckGo's public HTML results page and Bing's public RSS search feed are requested in parallel. Both are public interfaces rather than guaranteed commercial search APIs; they may rate-limit, block automated traffic, or change their response formats. SLN Browser merges available results and removes duplicate URLs. If neither web source returns results, it tries the Wikimedia MediaWiki search API in Bangla and then English. Explicit news queries also check Google News RSS for matching headlines.
 
 The overview shown above results is made from snippets returned by the sources. It is extractive and is **not** an AI-generated answer. No AI model or paid API key is currently required.
 
