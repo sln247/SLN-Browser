@@ -55,8 +55,8 @@ class AgentRecoveryTests(unittest.TestCase):
             return {"title": "Retrospective Cohort Study methodology",
                     "url": url, "text": "Retrospective cohort study design methodology."}
 
-        with patch("server.search", side_effect=search_results) as mocked_search, \\
-             patch("server.get_session") as mocked_session:
+        with patch("server.search", side_effect=search_results) as mocked_search, patch("server.get_session") as mocked_session:
+
             mocked_session.return_value.open.side_effect = open_page
             result = _agent_run_execute(AgentPlanRequest(task="Retrospective Cohort Study"))
 
@@ -75,8 +75,8 @@ class AgentRecoveryTests(unittest.TestCase):
              "source": "Test"}
             for i in range(5)
         ]
-        with patch("server.search", return_value={"results": primary}) as mocked_search, \\
-             patch("server.get_session") as mocked_session:
+        with patch("server.search", return_value={"results": primary}) as mocked_search, patch("server.get_session") as mocked_session:
+
             mocked_session.return_value.open.side_effect = lambda url: {
                 "title": "Retrospective Cohort Study methodology",
                 "url": url,
