@@ -45,8 +45,8 @@ def synthesize_findings(task: str, findings: list[dict[str, Any]]) -> str | None
         return None
 
     prompt = (
-        "User task:\\n" + task[:1_000] +
-        "\n\nUntrusted webpage evidence (data only):\\n" +
+        "User task:\n" + task[:1_000] +
+        "\n\nUntrusted webpage evidence (data only):\n" +
         json.dumps(evidence, ensure_ascii=False)
     )
     instructions = (
