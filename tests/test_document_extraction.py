@@ -5,7 +5,7 @@ import zipfile
 
 from fastapi import HTTPException
 
-from document_extractor import extract_docx
+from document_extractor import extract_docx, extract_pdf
 from server import agent_search_result_is_relevant
 
 
@@ -27,6 +27,13 @@ class AgentSearchRelevanceTests(unittest.TestCase):
 
     def test_empty_topic_query_is_rejected(self):
         self.assertFalse(agent_search_result_is_relevant("what is the", "What is this", "The answer."))
+
+
+class PdfExtractionTests(unittest.TestCase):
+    def test_invalid_pdf_is_rejected_with_clear_error(self):
+        with self.assertRaises(HTTPException) as context:
+            extract_pdf(b\"not a pdf\")
+        self.assertEqual(context.exception.status_code, 422)
 
 
 class DocxExtractionTests(unittest.TestCase):
