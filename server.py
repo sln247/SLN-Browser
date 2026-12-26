@@ -679,6 +679,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
                 except HTTPException as exc:
                     steps.append({"action": "search_retry", "status": "failed", "detail": str(exc.detail)})
 
+    query_is_english = bool(re.search(r"[a-z]", search_query.lower()))
     # Select browser candidates separately so every rejection is observable.
     unique_candidates, selection_stats = select_agent_candidates(
         candidates, search_query, target_pages, is_direct_url
