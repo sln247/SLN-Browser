@@ -470,7 +470,7 @@
         try {
           data = await browserApi("/api/browser/interactive/type", payload);
         } catch (error) {
-          if (error.status !== 409 || !window.confirm(error.message + "\\nআপনি কি নিশ্চিতভাবে চালাতে চান?")) throw error;
+          if (error.status !== 409 || !window.confirm(error.message + "\nআপনি কি নিশ্চিতভাবে চালাতে চান?")) throw error;
           data = await browserApi("/api/browser/interactive/type", {...payload,confirmed:true});
         }
         await showBrowserPage(data);
