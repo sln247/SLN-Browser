@@ -454,26 +454,43 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         steps.append({"action": "search", "status": "running", "detail": "SLN-এর বিদ্যমান Search Engine দিয়ে উৎস খোঁজা"})
         try:
             search_data = search(SearchRequest(q=task, limit=8))
-            candidates = search_data["results"][:3]
-            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি সার্চ ফলাফল; সর্বোচ্চ ৩টি পেজ পরীক্ষা করা হবে'})
+            candidates = search_data["results"]
+            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি সার্চ ফলাফল; সর্বোচ্চ ৩টি সফল পেজ সংগ্রহ করা হবে'})
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
-    for item in candidates[:3]:
-        try:
-            page = get_session().open(item["url"])
-            text = " ".join(page.get("text", "").split())
-            findings.append({
-                "title": page.get("title") or item.get("title", "Untitled"),
-                "url": page.get("url", item["url"]),
-                "source": item.get("source", "Direct URL"),
-                "snippet": text[:1800] or item.get("snippet", ""),
-            })
-            steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {page.get("title") or item["url"]}'})
-        except (HTTPException, requests.RequestException, ValueError) as exc:
-            detail = exc.detail if isinstance(exc, HTTPException) else type(exc).__name__
-            errors.append(f'{item["url"]}: {detail}')
-            steps.append({"action": "extract", "status": "failed", "detail": f'{item["url"]}: {detail}'})
+    for item in candidates:
+        if len(findings) >= 3:
+            break
+        original_url = item["url"]
+        # Wikimedia mobile hostnames sometimes reject automated HTTP clients.
+        # Retry the equivalent desktop URL before moving to the next search result.
+        url_variants = [original_url]
+        parts = urlsplit(original_url)
+        if parts.hostname and parts.hostname.endswith(".m.wikipedia.org"):
+            desktop_host = parts.hostname.replace(".m.wikipedia.org", ".wikipedia.org")
+            url_variants.append(urlunsplit((parts.scheme, desktop_host, parts.path, parts.query, "")))
+        page = None
+        last_error = None
+        for candidate_url in dict.fromkeys(url_variants):
+            try:
+                page = get_session().open(candidate_url)
+                break
+            except (HTTPException, requests.RequestException, ValueError) as exc:
+                last_error = exc
+        if page is None:
+            detail = last_error.detail if isinstance(last_error, HTTPException) else type(last_error).__name__ if last_error else "UnknownError"
+            errors.append(f'{original_url}: {detail}')
+            steps.append({"action": "extract", "status": "failed", "detail": f'{original_url}: {detail}'})
+            continue
+        text = " ".join(page.get("text", "").split())
+        findings.append({
+            "title": page.get("title") or item.get("title", "Untitled"),
+            "url": page.get("url", original_url),
+            "source": item.get("source", "Direct URL"),
+            "snippet": text[:1800] or item.get("snippet", ""),
+        })
+        steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {page.get("title") or original_url}'})
 
     if not findings:
         return {
