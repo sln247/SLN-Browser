@@ -898,8 +898,8 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
         "note": (
             f"SLN Search ও HTTP Browser দিয়ে {len(findings)}টি প্রাসঙ্গিক পাবলিক পেজ পড়েছে। "
             f"অতিরিক্ত উৎসে {len(errors)}টি ত্রুটি হয়েছে। "
-            + ("OpenAI Agents SDK দিয়ে উৎসভিত্তিক উত্তর তৈরি হয়েছে।" if ai_answer else
-               "OpenAI Agents SDK সক্রিয় নয়/উপলভ্য নয়; নিয়মভিত্তিক ফলাফল দেখানো হয়েছে।")
+            + ("OpenAI API দিয়ে উৎসভিত্তিক উত্তর তৈরি হয়েছে।" if ai_answer else
+               "OpenAI API অনুপলভ্য; নিয়মভিত্তিক ফলাফল দেখানো হয়েছে।")
             + " কোনো লগইন বা ওয়েবসাইট পরিবর্তনকারী কাজ করা হয়নি।"
         )
     }
