@@ -142,7 +142,7 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 - Keep the agent read-only until a separate confirmation design for form submission and website mutations is implemented.
 - Added asynchronous Agent run startup and SQLite-backed live step progress via `POST /api/agent/start` and `GET /api/agent/history/{run_id}`; the Agent workspace polls and renders steps while work continues. The existing synchronous `/api/agent/run` remains available for compatibility.
 - Added one bounded retry for transient public page-read timeouts, connection failures and upstream 502/503/504 errors; 429 rate limits and policy/client errors are deliberately not retried, and retry attempts are reported as Agent steps.
-- Added cooperative cancellation for background Agent runs via `POST /api/agent/history/{run_id}/cancel`; cancellation checks run between planner turns, search/recovery stages, page batches and final synthesis. Completed findings are retained. Active HTTP/CDP calls are not force-killed and must finish or time out.
+- Added cooperative cancellation for background Agent runs via `POST /api/agent/history/{run_id}/cancel` and a Cancel control in the Agent workspace; cancellation checks run between hybrid planner turns/tool calls, search/recovery stages, page batches and final synthesis. Completed findings are retained. Active HTTP/CDP calls are not force-killed and must finish or time out.
 - Still needed: resumable checkpoints and user-visible per-action confirmations.
 - Verify source-backed extraction and comparisons with deterministic fixtures.
 
