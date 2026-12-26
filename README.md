@@ -67,3 +67,15 @@ New endpoints:
 **Important limitations:** this is an HTTP/HTML engine, not a full graphical browser. It does not execute page JavaScript, render pixels, scroll a viewport, or interact with JavaScript-only controls. The first bounded Agent runner can execute a limited read-only sequence: search (when no URL is supplied), open up to three public HTML pages, extract text, and return source URLs plus step status. It is rule-based, not LLM-driven; it does not execute JavaScript, log in, submit forms, or perform actions that modify websites. Private/local network destinations are blocked. Browser sessions are in-memory and are lost when the server restarts.
 
 TinyFish is not used and no TinyFish account/API key is required.
+
+
+## Persistent Agent run history
+
+Agent runs are now recorded in a local SQLite database using Python's standard library. The database is created automatically on first run and is excluded from Git.
+
+- `POST /api/agent/run` returns a `run_id` with the execution result.
+- `GET /api/agent/history?limit=20` lists recent runs (maximum 50).
+- `GET /api/agent/history/{run_id}` returns one saved run and its result.
+- Set `SLN_AGENT_DB` to choose a database path; the default is `sln_agent.sqlite3`.
+
+This adds durable run history, not yet resumable execution or long-term semantic memory. The current Agent remains rule-based and read-only. Run tests with `python -m unittest discover -s tests -v`.
