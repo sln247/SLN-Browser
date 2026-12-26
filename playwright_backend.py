@@ -544,11 +544,15 @@ async def submit_form_interactive(
     session_id: str,
     selector: str,
     confirmed: bool = False,
+    expected_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Submit a validated public form only after an explicit human approval."""
-    if not confirmed:
-        raise HTTPException(409, "Form submit করার আগে ব্যবহারকারীর স্পষ্ট অনুমোদন প্রয়োজন।")
-    await inspect_form_submit(session_id, selector)
+    """Submit only after approval for the exact form destination/method/control."""
+    if not confirmed or not isinstance(expected_details, dict):
+        raise HTTPException(409, "নির্দিষ্ট form destination ও method-এর ব্যবহারকারী অনুমোদন প্রয়োজন।")
+    current_details = await inspect_form_submit(session_id, selector)
+    for key in ("page_url", "action_url", "method", "submit_label"):
+        if current_details.get(key) != expected_details.get(key):
+            raise HTTPException(409, "Approval-এর পর form destination বা submit control বদলে গেছে; form submit করা হয়নি।")
     session = _get_session(session_id)
     safe_selector = validate_selector(selector)
     async with session.lock:
