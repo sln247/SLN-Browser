@@ -41,6 +41,19 @@ class BrowserBackendContractTests(unittest.TestCase):
             session.open.assert_called_once_with("https://example.com")
             session.click.assert_called_once_with(0)
 
+    def test_local_backend_closes_agent_owned_http_session(self):
+        backend = browser_backends.LocalHTTPBrowserBackend()
+        with patch("browser_backends.close_session", return_value=True) as close:
+            self.assertTrue(backend.close_session("local-session"))
+        close.assert_called_once_with("local-session")
+
+    def test_interactive_backend_closes_session_through_browser_loop(self):
+        backend = browser_backends.PlaywrightCDPBrowserBackend()
+        with patch.object(browser_backends, "run_browser_coroutine", return_value=True) as run:
+            self.assertTrue(backend.close_session("interactive-session"))
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["timeout"], 15)
+
     def test_interactive_backend_delegates_through_browser_loop(self):
         page = {"session_id": "interactive-session", "url": "https://example.com"}
         backend = browser_backends.PlaywrightCDPBrowserBackend()
