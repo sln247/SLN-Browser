@@ -350,12 +350,11 @@ def agent_search_result_is_relevant(query: str, title: str, snippet: str) -> boo
     if not terms:
         return False
     title_hits = len(terms & _normalized_query_tokens(title))
-    snippet_hits = len(terms & _normalized_query_tokens(snippet))
-    # For 1–2 topic terms, require a title hit; for longer queries,
-    # require two distinct topic terms across title and snippet.
-    if len(terms) <= 2:
-        return title_hits >= 1
-    return title_hits >= 1 and title_hits + snippet_hits >= 2
+    covered_terms = terms & (_normalized_query_tokens(title) | _normalized_query_tokens(snippet))
+    # Require a title match and coverage of at least two distinct query terms
+    # for multi-term topics. One-word searches need an exact title-topic hit.
+    required_coverage = min(2, len(terms))
+    return title_hits >= 1 and len(covered_terms) >= required_coverage
 
 
 def agent_relevance_score(query: str, title: str, text: str) -> int:
