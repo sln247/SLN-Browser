@@ -42,7 +42,7 @@ Official references:
 - TinyMonitor: $0.005 per check.
 - TinySet: $0.10 per row.
 
-TinySearch and TinyFetch still require account/API authentication and have usage limits. TinyAgent, TinyBrowser and the higher-level products draw from the TinyFish wallet. SLN must never present a TinyFish Cloud selection as an included, free, locally implemented engine.
+TinySearch and TinyFetch still require account/API authentication and have usage limits. TinyAgent, TinyBrowser and the higher-level products draw from the TinyFish wallet. SLN documents these distinctions for research only and does not expose a TinyFish Cloud selection in its runtime.
 
 ## 2. Public source code versus private service
 
