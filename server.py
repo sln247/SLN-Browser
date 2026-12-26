@@ -315,6 +315,27 @@ def filter_relevant_results(
     return [item for _, _, item in scored]
 
 
+def agent_search_query(task: str) -> str:
+    """Turn a natural-language question into a concise topic search query."""
+    ignored = {
+        "কয়টি", "কত", "কি", "কী", "কেন", "কিভাবে", "কীভাবে", "এবং",
+        "অথবা", "বল", "বলো", "জানাও", "দাও", "হবে", "হয়", "হয়",
+        "what", "which", "who", "when", "where", "why", "how", "many",
+        "much", "tell", "list", "explain", "and", "the", "is",
+    }
+    tokens = []
+    for token in re.findall(r"[^\\W_]+", task.lower(), flags=re.UNICODE):
+        if len(token) <= 1 or token in ignored:
+            continue
+        for suffix in ("সমূহ", "গুলো", "গুলি", "টির", "এর", "ের", "তে", "টি", "টা"):
+            if token.endswith(suffix) and len(token) - len(suffix) >= 3:
+                token = token[:-len(suffix)]
+                break
+        if token not in tokens:
+            tokens.append(token)
+    return " ".join(tokens) or task
+
+
 def agent_relevance_score(query: str, title: str, text: str) -> int:
     """Score topic overlap, giving page titles substantially more weight."""
     terms = _normalized_query_tokens(query)
@@ -350,7 +371,7 @@ def agent_page_is_relevant(query: str, title: str, text: str) -> bool:
     body_hits = len(terms & _normalized_query_tokens(text[:12000]))
     # Require a meaningful title match, or strong body coverage.
     # This intentionally prefers no source over a confidently wrong source.
-    return title_hits >= 2 or (title_hits >= 1 and body_hits >= 5) or body_hits >= 7
+    return title_hits >= 2 or (title_hits >= 1 and body_hits >= 2) or body_hits >= 5
 
 
 def make_summary(results: list[dict[str, str]]) -> str:
@@ -505,7 +526,8 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     else:
         steps.append({"action": "search", "status": "running", "detail": "SLN-এর বিদ্যমান Search Engine দিয়ে উৎস খোঁজা"})
         try:
-            search_data = search(SearchRequest(q=task, limit=20))
+            search_query = agent_search_query(task)
+            search_data = search(SearchRequest(q=search_query, limit=20))
             candidates = search_data["results"]
             # Rank and discard candidates with no meaningful title/snippet overlap.
             ranked_candidates = []
