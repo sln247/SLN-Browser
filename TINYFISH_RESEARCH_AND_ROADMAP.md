@@ -14,13 +14,17 @@ TinyFish is a collection of web-access primitives and higher-level agent product
 | Mako | Web-native model for live workflows | Hosted model/product; no public source code for the hosted model is implied |
 | TinySearch | Ranked web search results with URLs and snippets | TinySearch API (base host: `api.search.tinyfish.ai`) |
 | TinyFetch | Fetch a URL and return cleaned Markdown, HTML or JSON, including rendered pages | TinyFetch API (base host: `api.fetch.tinyfish.ai`) |
-| TinyBrowser | Managed cloud Chromium session controlled through CDP | Session API + CDP WebSocket (see official reference; exact route is versioned) |
+| TinyBrowser | Managed cloud Chromium session controlled through CDP/Playwright/Puppeteer | `POST https://api.browser.tinyfish.ai` creates a session and returns `cdp_url`; `DELETE https://api.browser.tinyfish.ai/{session_id}` closes it |
 | TinyAgent | Natural-language goal execution with browser navigation and actions | `POST https://agent.tinyfish.ai/v1/automation/run`, `run-async`, `run-sse`, `run-batch` |
 | TinyResearch | Multi-source research and cited reports | `POST https://agent.tinyfish.ai/v1/automation/run-research` |
 | TinyMonitor | Scheduled checks for changes | Product API documented by TinyFish |
 | TinySet | Structured datasets collected from the live web | Product API documented by TinyFish |
 
-TinyFish also documents supporting infrastructure beyond the named APIs: credential vaulting, browser profiles/persistent sessions, proxy configuration, live browser preview, SDKs and MCP integrations. An independent SLN design must address these separately through encrypted secrets, isolated profiles, session lifecycle, proxy policy and an inspectable live session; the public cookbook alone does not provide this hosted infrastructure.
+TinyFish also documents supporting infrastructure beyond the named APIs: built-in LLM inference for TinyAgent, residential proxies, anti-bot handling at the infrastructure layer, screenshots/logs/source-URL storage, TinyVault credentials, reusable TinyProfiles, proxy configuration, live browser preview, SDKs and MCP integrations. TinyAgent requests can set an output schema, browser profile, proxy config, step/duration limits, webhook, profile and vault credential scopes. An independent SLN design must address these separately through an optional model provider, safe encrypted secrets, isolated profiles, session lifecycle, proxy policy, observable runs and an inspectable live session; the public cookbook alone does not provide this hosted infrastructure.
+
+The official TinyAgent request body includes `url` and `goal`, with optional `output_schema`, `browser_profile`, `proxy_config`, `agent_config`, `webhook_url`, profile and vault fields. The existing `tinyfish_agent.py` adapter correctly uses the documented `X-API-Key` header and `/v1/automation/run-sse` endpoint with the minimal `url` + `goal` body; it does not expose the broader optional configuration yet.
+
+TinySearch is a `GET` request to `https://api.search.tinyfish.ai?query=...`; TinyFetch is a `POST` to `https://api.fetch.tinyfish.ai` with a `urls` array. Both require the same `X-API-Key` header but are free within Hobby allowances. TinyBrowser session creation returns a CDP WebSocket URL that can be passed to Playwright's `connect_over_cdp`; the hosted browser itself is metered.
 
 Official references:
 - Product/API map: https://docs.tinyfish.ai/
