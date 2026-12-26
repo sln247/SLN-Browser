@@ -41,7 +41,7 @@ DANGEROUS_ACTION_WORDS = re.compile(
 )
 SENSITIVE_FIELD_WORDS = re.compile(
     r"\b(password|passcode|one.time.code|otp|verification code|security code|"
-    r"cvv|cvc|credit card|debit card|card number|bank account|routing number|"
+    r"cvv\d*|cvc\d*|cc number|credit card|debit card|card number|bank account|routing number|"
     r"account number|social security|ssn|national id|pin)\b",
     re.IGNORECASE,
 )
@@ -193,6 +193,7 @@ def is_sensitive_field(metadata: dict[str, Any]) -> bool:
         str(metadata.get(key, ""))
         for key in ("name", "aria_label", "placeholder", "title", "label", "labels", "text")
     )
+    label = re.sub(r"[_-]+", " ", label)
     return bool(SENSITIVE_FIELD_WORDS.search(label))
 
 
