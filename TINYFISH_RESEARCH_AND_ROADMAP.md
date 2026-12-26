@@ -117,9 +117,6 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 - Added `GET /api/browser/capabilities` and an optional Playwright/CDP backend behind a separate dependency file.
 - Added Browser-workspace controls for navigation, link following, field fill, click, scroll and screenshots when the backend is configured.
 - A common backend Protocol and Agent tool-router integration are still outstanding.
-### Phase 2 — real browser execution (implementation in progress)
-- Define a common interface for navigate, click, type, scroll, screenshot, extract, form interaction and close.
-- Return capability metadata from each backend; the UI must hide/disable unsupported actions.
 - Add contract tests against mocked backends and the existing HTTP backend.
 
 ### Phase 2 — real browser execution (implementation in progress)
