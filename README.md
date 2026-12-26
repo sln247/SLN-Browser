@@ -166,3 +166,8 @@ The endpoint returns the terminal result and a bounded list of progress events. 
 ### TinyFish live progress
 
 The Agent workspace uses `POST /api/agent/tinyfish/stream` when TinyFish Cloud is selected. This endpoint proxies the official TinyAgent SSE stream to the browser, so STARTED, PROGRESS, HEARTBEAT, and COMPLETE events can be shown while the task is running. The original JSON endpoint `POST /api/agent/tinyfish/run` remains available for API clients that prefer a single final response. API keys remain server-side; no credentials are sent to the browser.
+
+
+## Structured extraction and source comparison
+
+When the optional Hybrid AI Planner is enabled, extraction and comparison tasks can return a structured field report alongside the narrative answer. Each field records values separately by opened source URL, includes a verbatim evidence quote, and is marked as consistent, conflicting, or not found. The server accepts only URLs opened during the current run and validates each quote and value against captured page text. The report is bounded to 12 fields and four source values per field; unsupported or missing values are not filled in. The UI displays evidence and source links in the AI Agent, Data Extractor, and Compare workspaces. Unit tests mock provider calls; live provider accuracy still requires user-side testing.
