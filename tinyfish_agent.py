@@ -175,7 +175,7 @@ def stream_tinyfish_agent(url: str, goal: str, api_key: str):
                     if event is None:
                         continue
                     event_type = str(event.get("type", "")).upper()
-                    if yielded_events < 100 or event_type == "COMPLETE":
+                    if yielded_events < 100 or event_type in {"COMPLETE", "ERROR", "FAILED"}:
                         yield _sse_frame(event)
                         yielded_events += 1
                     if event_type in {"COMPLETE", "ERROR", "FAILED"}:
