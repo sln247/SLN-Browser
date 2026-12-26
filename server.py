@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 from urllib.parse import quote_plus, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
+import re
 
 import requests
 from bs4 import BeautifulSoup
@@ -12,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.3.2"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -137,7 +138,7 @@ def search_bing_rss(query: str, limit: int) -> list[dict[str, str]]:
 def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
     """Last-resort topic search using Wikimedia's public MediaWiki API."""
     headers = {
-        "User-Agent": "SLNBrowser/0.3.1 (personal learning project)",
+        "User-Agent": "SLNBrowser/0.3.2 (personal learning project)",
         "Accept-Language": "bn,en;q=0.8",
     }
     last_error: Exception | None = None
@@ -205,6 +206,44 @@ def merge_results(
     return merged
 
 
+
+def query_terms(query: str) -> list[str]:
+    # Unicode-aware tokenization supports Bangla and English.
+    ignored = {
+        "কি", "কেন", "কিভাবে", "কীভাবে", "কবে", "কোথায়", "কোথায়",
+        "হবে", "হয়", "হয়", "পারবে", "পারে", "করবে", "করেছে",
+        "the", "is", "are", "was", "were", "a", "an", "and", "or",
+        "of", "to", "in", "on", "for", "with", "how", "what", "when",
+    }
+    return [
+        token for token in re.findall(r"[^\\W_]+", query.lower(), flags=re.UNICODE)
+        if len(token) > 1 and token not in ignored
+    ]
+
+
+def filter_relevant_results(
+    query: str, results: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    """Drop obvious off-topic results before display and summary generation."""
+    terms = query_terms(query)
+    if not terms:
+        return results
+
+    relevant = []
+    for item in results:
+        title = item.get("title", "").lower()
+        snippet = item.get("snippet", "").lower()
+        url = item.get("url", "").lower()
+        title_hits = sum(1 for term in terms if term in title)
+        text_hits = sum(1 for term in terms if term in (title + " " + snippet))
+        # At least one meaningful query term must appear in the title,
+        # or two must appear across title/snippet. This rejects unrelated
+        # generic results while allowing longer natural-language queries.
+        if title_hits >= 1 or text_hits >= 2:
+            relevant.append(item)
+    return relevant
+
+
 def make_summary(results: list[dict[str, str]]) -> str:
     """Create a transparent extractive overview; this is not AI-generated."""
     snippets = []
@@ -241,13 +280,16 @@ def search(payload: SearchRequest) -> dict[str, Any]:
             except (requests.RequestException, ValueError, ET.ParseError) as exc:
                 provider_errors.append(f"{source_name}: {type(exc).__name__}")
 
-    results = merge_results(groups, payload.limit)
+    results = merge_results(groups, payload.limit * 2)
+    results = filter_relevant_results(query, results)
     if results:
+        results = results[:payload.limit]
         sources = list(dict.fromkeys(item["source"] for item in results))
         provider = " + ".join(sources)
     else:
         try:
-            results = search_wikipedia(query, payload.limit)
+            results = search_wikipedia(query, payload.limit * 2)
+            results = filter_relevant_results(query, results)
             provider = "Wikipedia fallback" if results else "none"
         except (requests.RequestException, ValueError, ET.ParseError) as exc:
             provider_errors.append(f"Wikipedia: {type(exc).__name__}")
