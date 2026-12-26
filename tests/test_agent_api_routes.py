@@ -34,32 +34,41 @@ class AgentRouteTests(unittest.TestCase):
             headers={},
         )
         background = BackgroundTasks()
-        with patch("server.create_run", return_value="a" * 32) as create:
+        run_id = "a" * 32
+        with patch("server.create_run", return_value=run_id) as create:
             response = server.agent_start(payload, request, background)
         create.assert_called_once_with(payload.task)
-        self.assertEqual(response, {"run_id": "a" * 32, "status": "running"})
+        self.assertEqual(response, {"run_id": run_id, "status": "running"})
         self.assertEqual(len(background.tasks), 1)
         self.assertEqual(background.tasks[0].func, server._execute_agent_background)
+        self.assertEqual(background.tasks[0].args[:2], (run_id, payload))
+        self.assertIsInstance(background.tasks[0].args[2], threading.Event)
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS.pop(run_id, None)
 
     def test_background_worker_persists_terminal_result(self):
         from unittest.mock import patch
 
         payload = server.AgentPlanRequest(task="Read a public page")
+        import threading
         result = {"status": "completed", "steps": [], "findings": []}
+        cancel_event = threading.Event()
         with patch("server._agent_run_execute", return_value=result) as execute:
             with patch("server.finish_run") as finish:
-                server._execute_agent_background("run-123", payload)
-        execute.assert_called_once_with(payload, run_id="run-123")
+                server._execute_agent_background("run-123", payload, cancel_event)
+        execute.assert_called_once_with(payload, run_id="run-123", cancel_event=cancel_event)
         finish.assert_called_once_with("run-123", "completed", result)
 
     def test_background_worker_records_safe_failure(self):
         from fastapi import HTTPException
         from unittest.mock import patch
 
+        import threading
         payload = server.AgentPlanRequest(task="Read a public page")
+        cancel_event = threading.Event()
         with patch("server._agent_run_execute", side_effect=HTTPException(503, "unavailable")):
             with patch("server.finish_run") as finish:
-                server._execute_agent_background("run-456", payload)
+                server._execute_agent_background("run-456", payload, cancel_event)
         finish.assert_called_once_with("run-456", "failed", {"error": "unavailable"})
 
     def test_agent_cancel_endpoint_is_registered(self):
