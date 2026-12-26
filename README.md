@@ -65,7 +65,7 @@ New endpoints:
 - `POST /api/agent/plan` — JSON: `{"task":"Open https://example.com and inspect the page"}`
 - `POST /api/agent/run` — JSON: `{"task":"Research a topic or open https://example.com"}`; searches when no URL is supplied, then reads a bounded set of public pages through the selected SLN browser engine and returns extracted source snippets and step status.
 
-**Important limitations:** this is an HTTP/HTML engine, not a full graphical browser. It does not execute page JavaScript, render pixels, scroll a viewport, or interact with JavaScript-only controls. The first bounded Agent runner can execute a limited read-only sequence: search (when no URL is supplied), open up to three public HTML pages, extract text, and return source URLs plus step status. It is rule-based, not LLM-driven; it does not execute JavaScript, log in, submit forms, or perform actions that modify websites. Private/local network destinations are blocked. Browser sessions are in-memory and are lost when the server restarts.
+**Important limitations:** SLN Local is an HTTP/HTML/document reader, not a graphical browser; it does not execute page JavaScript, render pixels or scroll a viewport. When the optional SLN Interactive CDP backend is configured, the Agent can use an isolated Chromium context to render JavaScript pages, follow links and scroll. The Agent remains read-only in both modes: it does not log in, fill or submit forms, purchase, post, delete or modify websites. AI-directed planning requires an optional OpenAI/Gemini provider key; without one, SLN uses its deterministic rule-based fallback. Private/local network destinations are blocked. Interactive browser sessions are bounded and closed after each Agent run.
 
 SLN Browser does not use TinyFish APIs, accounts, SDKs or cloud dependencies. TinyFish is used only as a public product/architecture research reference; SLN's browser and Agent runtime are implemented independently.
 
@@ -79,7 +79,7 @@ Agent runs are now recorded in a local SQLite database using Python's standard l
 - `GET /api/agent/history/{run_id}` returns one saved run and its result.
 - Set `SLN_AGENT_DB` to choose a database path; the default is `sln_agent.sqlite3`.
 
-This adds durable run history, not yet resumable execution or long-term semantic memory. The current Agent remains rule-based and read-only. Run tests with `python -m unittest discover -s tests -v`.
+This adds durable run history, not yet resumable execution or long-term semantic memory. The Agent uses Hybrid AI planning when an optional provider is configured; otherwise it falls back to the deterministic rule planner. Both paths remain read-only. Run tests with `python -m unittest discover -s tests -v`.
 
 
 ## Agent document extraction
@@ -122,7 +122,7 @@ from an opened page). It can inspect tool results and choose a next step, rather
 following only the fixed Rule Planner sequence.
 
 The deterministic Rule-Based Planner remains in place as the safety controller and fallback.
-The model cannot make arbitrary network requests or execute JavaScript. The current limits
+The model cannot make arbitrary network requests, execute arbitrary code or inject JavaScript. When SLN Interactive is selected, the isolated browser itself executes the website's JavaScript to render the page. The current limits
 are four model turns, six tool calls, four opened pages, at most three concurrent page
 workers, and 14,000 characters of collected page evidence. URL validation, redirect validation, response-size limits and request timeouts
 remain enforced by the Browser Engine. The model is not allowed to log in, submit forms,
@@ -132,14 +132,15 @@ The Hybrid AI path supports OpenAI Responses function calling and Gemini Interac
 
 ### Hybrid Agent: safe follow-link navigation
 
-The Hybrid AI Planner can now call `click_link` after `open_page` to follow a numbered
-link extracted from that same browser session. The model must reuse the returned
-`session_id` and link `index`; the existing Browser Engine performs the navigation
-and validates the destination and redirects. Followed pages count toward the same
-four-page and six-tool-call limits, and only a small list of link labels is sent back
-to the model. This remains read-only HTTP navigation: no JavaScript execution,
-login, form submission, or website mutation. The feature is covered by mocked unit
-tests; a live OpenAI API session and Android/Termux runtime still require testing.
+The Hybrid AI Planner can call `click_link` after `open_page` to follow a numbered
+link extracted from that same browser session. When SLN Interactive is selected, it
+can also call `scroll_page` to reveal lazy-loaded content. The model reuses the returned
+`session_id` and link `index`; the selected Browser Engine validates the destination
+and redirects. Followed pages count toward the same four-page and six-tool-call limits,
+and only bounded page evidence is sent back to the model. The workflow remains read-only:
+no login, form submission, or website mutation. With SLN Local, navigation is HTTP/HTML;
+with SLN Interactive, the browser renders JavaScript pages. The feature is covered by
+mocked unit tests; a live CDP browser and Android/Termux runtime still require testing.
 
 
 ## Optional SLN Interactive Browser (Playwright/CDP)
