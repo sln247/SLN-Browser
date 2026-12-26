@@ -158,6 +158,7 @@ def run_hybrid_agent(
     click_fn: Callable[[str, int], dict[str, Any]] | None = None,
     scroll_fn: Callable[[str, int], dict[str, Any]] | None = None,
     cancel_check: Callable[[], None] | None = None,
+    progress_callback: Callable[[list[dict[str, str]]], None] | None = None,
 ) -> dict[str, Any] | None:
     """Run a small model-directed tool loop; None means deterministic fallback."""
     provider = selected_ai_provider()
@@ -179,7 +180,14 @@ def run_hybrid_agent(
         else [{"role": "user", "content": clean_task}]
     )
     findings: list[dict[str, str]] = []
-    steps: list[dict[str, str]] = []
+
+    class ProgressSteps(list[dict[str, str]]):
+        def append(self, step: dict[str, str]) -> None:
+            super().append(step)
+            if progress_callback is not None:
+                progress_callback(list(self))
+
+    steps: list[dict[str, str]] = ProgressSteps()
     evidence_by_url: dict[str, str] = {}
     structured_comparison: list[dict[str, Any]] | None = None
     seen_urls: set[str] = set()
