@@ -137,3 +137,8 @@ four-page and six-tool-call limits, and only a small list of link labels is sent
 to the model. This remains read-only HTTP navigation: no JavaScript execution,
 login, form submission, or website mutation. The feature is covered by mocked unit
 tests; a live OpenAI API session and Android/Termux runtime still require testing.
+
+**Follow-link isolation:** the Hybrid Agent now accepts `click_link` only for a
+browser session created by an `open_page` call in the same Agent run, and only
+for link indices included in the link list returned to the model. This prevents
+the model from guessing another active session ID or probing undisclosed links.
