@@ -19,6 +19,21 @@ class AgentCandidateSelectionTests(unittest.TestCase):
         self.assertEqual(stats["bangla_wikipedia"], 1)
         self.assertEqual(stats["invalid"], 0)
 
+    def test_prefers_independent_publishers_before_wikipedia(self):
+        candidates = [
+            {"title": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Bangladesh"},
+            {"title": "World Bank", "url": "https://www.worldbank.org/en/country/bangladesh"},
+            {"title": "Bangladesh Bank", "url": "https://www.bb.org.bd/econdata"},
+        ]
+        selected, _ = select_agent_candidates(candidates, "bangladesh economy", 1)
+        self.assertEqual(
+            [item["url"] for item in selected[:2]],
+            [
+                "https://www.worldbank.org/en/country/bangladesh",
+                "https://www.bb.org.bd/econdata",
+            ],
+        )
+
     def test_reports_invalid_duplicate_and_domain_limit_rejections(self):
         candidates = [
             {"url": "javascript:alert(1)"},
