@@ -178,8 +178,23 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
                 )
             self.assertEqual(payment_error.exception.status_code, 403)
 
+            changed_details = dict(form_details)
+            changed_details["action_url"] = "https://example.org/"
+            with self.assertRaises(HTTPException) as changed_error:
+                backend.run_browser_coroutine(
+                    backend.submit_form_interactive(
+                        session_id, "#send", confirmed=True,
+                        expected_details=changed_details,
+                    ),
+                    timeout=20,
+                )
+            self.assertEqual(changed_error.exception.status_code, 409)
+
             submitted = backend.run_browser_coroutine(
-                backend.submit_form_interactive(session_id, "#send", confirmed=True),
+                backend.submit_form_interactive(
+                    session_id, "#send", confirmed=True,
+                    expected_details=form_details,
+                ),
                 timeout=60,
             )
             self.assertIn("example.com", submitted["url"])
