@@ -110,7 +110,7 @@ class HybridPlannerTests(unittest.TestCase):
         invalid_session_call = {
             "type": "function_call", "name": "click_link",
             "call_id": "call_click_bad",
-            "arguments": '{"session_id":"not-a-session","index":0}',
+            "arguments": '{"session_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","index":0}',
         }
         final = {
             "type": "message",
@@ -127,6 +127,39 @@ class HybridPlannerTests(unittest.TestCase):
                     )
         browser_get_session.assert_not_called()
         self.assertEqual(result["steps"][0]["status"], "failed")
+
+
+    def test_click_link_rejects_index_not_exposed_to_model(self):
+        session_id = "c" * 32
+        open_call = {
+            "type": "function_call", "name": "open_page",
+            "call_id": "call_open_1", "arguments": '{"url":"https://example.com"}',
+        }
+        hidden_link_call = {
+            "type": "function_call", "name": "click_link",
+            "call_id": "call_click_hidden",
+            "arguments": '{"session_id":"' + session_id + '","index":7}',
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "অপ্রকাশিত লিংক প্রত্যাখ্যাত"}],
+        }
+        page = {
+            "session_id": session_id, "url": "https://example.com",
+            "title": "Example", "text": "পৃষ্ঠা",
+            "links": [{"index": 1, "text": "Visible"}],
+        }
+        browser_get_session = Mock()
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([open_call]), api_response([hidden_link_call]), api_response([final])
+            ]):
+                with patch("browser_engine.get_session", browser_get_session):
+                    result = agent_hybrid.run_hybrid_agent(
+                        "পৃষ্ঠা দেখো", lambda q, n: [], Mock(return_value=page)
+                    )
+        browser_get_session.assert_not_called()
+        self.assertEqual(result["steps"][-1]["status"], "failed")
 
 
 if __name__ == "__main__":
