@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "0.4.2"
+APP_VERSION = "0.4.3"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -181,7 +181,7 @@ def search_google_news_rss(query: str, limit: int) -> list[dict[str, str]]:
 def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
     """Last-resort topic search using Wikimedia's public MediaWiki API."""
     headers = {
-        "User-Agent": "SLNBrowser/0.4.2 (personal learning project)",
+        "User-Agent": "SLNBrowser/0.4.3 (personal learning project)",
         "Accept-Language": "bn,en;q=0.8",
     }
     last_error: Exception | None = None
@@ -271,14 +271,15 @@ def query_terms(query: str) -> list[str]:
 def filter_relevant_results(
     query: str, results: list[dict[str, str]]
 ) -> list[dict[str, str]]:
-    """Keep results on-topic and remove explicit adult-content sources."""
+    """Remove explicit adult results; rank relevance without hiding all results."""
     terms = query_terms(query)
     adult_terms = (
         "porn", "xxx", "xvideos", "xnxx", "xhamster", "pornhub",
         "onlyfans", "sex video", "adult video", "nude", "nudes",
         "hentai", "erotic", "১৮+", "অশ্লীল", "পর্ন", "নগ্ন",
     )
-    relevant = []
+    safe_results = []
+    scored: list[tuple[int, dict[str, str]]] = []
     for item in results:
         title = item.get("title", "").lower()
         snippet = item.get("snippet", "").lower()
@@ -286,14 +287,18 @@ def filter_relevant_results(
         combined = f"{title} {snippet} {url}"
         if any(term in combined for term in adult_terms):
             continue
-
+        safe_results.append(item)
         title_hits = sum(1 for term in terms if term in title)
-        text_hits = sum(1 for term in terms if term in (title + " " + snippet))
-        # A result must match at least one query term in its title.
-        # For two-word queries, allow both terms in title/snippet combined.
-        if title_hits >= 1 or (len(terms) >= 2 and text_hits >= 2):
-            relevant.append(item)
-    return relevant
+        snippet_hits = sum(1 for term in terms if term in snippet)
+        score = title_hits * 3 + snippet_hits
+        scored.append((score, item))
+
+    if not safe_results:
+        return []
+    # Prefer matching results, but never turn a provider's valid response
+    # into an empty page solely because a strict keyword check missed it.
+    matching = [item for score, item in scored if score > 0]
+    return matching if matching else safe_results
 
 
 def make_summary(results: list[dict[str, str]]) -> str:
