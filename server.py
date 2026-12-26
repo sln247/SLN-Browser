@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "0.4.3"
+APP_VERSION = "0.5.0"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -94,7 +94,7 @@ def search_duckduckgo(query: str, limit: int) -> list[dict[str, str]]:
     )
     for endpoint in endpoints:
         response = requests.post(
-            endpoint, data={"q": query, "kl": "wt-wt"},
+            endpoint, data={"q": query, "kl": "wt-wt", "kp": "1"},
             headers=headers, timeout=12,
         )
         response.raise_for_status()
@@ -181,7 +181,7 @@ def search_google_news_rss(query: str, limit: int) -> list[dict[str, str]]:
 def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
     """Last-resort topic search using Wikimedia's public MediaWiki API."""
     headers = {
-        "User-Agent": "SLNBrowser/0.4.3 (personal learning project)",
+        "User-Agent": "SLNBrowser/0.5.0 (personal learning project)",
         "Accept-Language": "bn,en;q=0.8",
     }
     last_error: Exception | None = None
@@ -322,39 +322,44 @@ def search(payload: SearchRequest) -> dict[str, Any]:
     provider_errors: list[str] = []
     groups: list[list[dict[str, str]]] = []
 
-    # Add a dedicated recent-news feed for explicit news queries.
+    # Query general web providers together. For ordinary topic searches,
+    # also query Wikipedia as a supplementary source, not only as a fallback.
     news_mode = is_news_query(query)
-    with ThreadPoolExecutor(max_workers=3 if news_mode else 2) as executor:
+    provider_groups: dict[str, list[dict[str, str]]] = {}
+    with ThreadPoolExecutor(max_workers=4 if news_mode else 3) as executor:
         futures = {
-            executor.submit(search_duckduckgo, query, payload.limit): "DuckDuckGo",
-            executor.submit(search_bing_rss, query, payload.limit): "Bing RSS",
+            executor.submit(search_duckduckgo, query, 20): "DuckDuckGo",
+            executor.submit(search_bing_rss, query, 20): "Bing RSS",
         }
         if news_mode:
-            futures[executor.submit(search_google_news_rss, query, payload.limit)] = "Google News RSS"
+            futures[executor.submit(search_google_news_rss, query, 20)] = "Google News RSS"
+        else:
+            futures[executor.submit(search_wikipedia, query, 10)] = "Wikipedia"
+
         for future in as_completed(futures):
             source_name = futures[future]
             try:
                 found = future.result()
                 if found:
-                    groups.append(found)
+                    provider_groups[source_name] = found
             except (requests.RequestException, ValueError, ET.ParseError) as exc:
                 provider_errors.append(f"{source_name}: {type(exc).__name__}")
 
-    results = merge_results(groups, payload.limit * 2)
+    # Stable source priority keeps the main web results first, then adds
+    # supplementary encyclopedia results without waiting for an empty page.
+    ordered_groups = [
+        provider_groups[name]
+        for name in ("Bing RSS", "DuckDuckGo", "Google News RSS", "Wikipedia")
+        if name in provider_groups
+    ]
+    results = merge_results(ordered_groups, 40)
     results = filter_relevant_results(query, results)
     if results:
         results = results[:payload.limit]
         sources = list(dict.fromkeys(item["source"] for item in results))
         provider = " + ".join(sources)
     else:
-        try:
-            results = search_wikipedia(query, payload.limit * 2)
-            results = filter_relevant_results(query, results)
-            provider = "Wikipedia fallback" if results else "none"
-        except (requests.RequestException, ValueError, ET.ParseError) as exc:
-            provider_errors.append(f"Wikipedia: {type(exc).__name__}")
-            results = []
-            provider = "none"
+        provider = "none"
 
     if not results:
         detail = (
