@@ -483,7 +483,7 @@ async def inspect_form_submit(session_id: str, selector: str) -> dict[str, Any]:
                     const tag = el.tagName.toLowerCase();
                     const type = String(el.type || '').toLowerCase();
                     const formText = form ? (form.innerText || '').slice(0, 600) : '';
-                    const controls = form ? Array.from(form.querySelectorAll('input,textarea'))
+                    const controls = form ? Array.from(form.querySelectorAll('input,textarea,select'))
                         .slice(0, 40).map(field => ({
                             type: field.getAttribute('type') || '',
                             name: field.getAttribute('name') || '',
