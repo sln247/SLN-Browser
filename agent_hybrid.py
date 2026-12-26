@@ -157,6 +157,8 @@ def run_hybrid_agent(
     open_fn: Callable[[str], dict[str, Any]],
     click_fn: Callable[[str, int], dict[str, Any]] | None = None,
     scroll_fn: Callable[[str, int], dict[str, Any]] | None = None,
+    cancel_check: Callable[[], None] | None = None,
+    progress_callback: Callable[[list[dict[str, str]]], None] | None = None,
 ) -> dict[str, Any] | None:
     """Run a small model-directed tool loop; None means deterministic fallback."""
     provider = selected_ai_provider()
@@ -178,7 +180,14 @@ def run_hybrid_agent(
         else [{"role": "user", "content": clean_task}]
     )
     findings: list[dict[str, str]] = []
-    steps: list[dict[str, str]] = []
+
+    class ProgressSteps(list[dict[str, str]]):
+        def append(self, step: dict[str, str]) -> None:
+            super().append(step)
+            if progress_callback is not None:
+                progress_callback(list(self))
+
+    steps: list[dict[str, str]] = ProgressSteps()
     evidence_by_url: dict[str, str] = {}
     structured_comparison: list[dict[str, Any]] | None = None
     seen_urls: set[str] = set()
@@ -188,6 +197,8 @@ def run_hybrid_agent(
     final_answer = ""
 
     for turn in range(MAX_TURNS):
+        if cancel_check is not None:
+            cancel_check()
         try:
             if provider == "openai":
                 response = requests.post(
@@ -263,6 +274,9 @@ def run_hybrid_agent(
         except (requests.RequestException, ValueError, TypeError, AttributeError):
             return None
 
+        if cancel_check is not None:
+            cancel_check()
+
         if not calls:
             if provider == "openai":
                 parts = []
@@ -285,6 +299,8 @@ def run_hybrid_agent(
         # Replay the model's complete output before sending function results.
         input_items.extend(output_items)
         for call in calls:
+            if cancel_check is not None:
+                cancel_check()
             if tool_calls >= MAX_TOOL_CALLS:
                 result = {"ok": False, "error": "Tool-call budget reached."}
             else:

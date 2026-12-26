@@ -24,6 +24,7 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(routes[0].endpoint.__name__, "agent_start")
 
     def test_agent_start_queues_background_run_and_returns_id(self):
+        import threading
         from fastapi import BackgroundTasks
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -34,33 +35,100 @@ class AgentRouteTests(unittest.TestCase):
             headers={},
         )
         background = BackgroundTasks()
-        with patch("server.create_run", return_value="a" * 32) as create:
+        run_id = "a" * 32
+        with patch("server.create_run", return_value=run_id) as create:
             response = server.agent_start(payload, request, background)
         create.assert_called_once_with(payload.task)
-        self.assertEqual(response, {"run_id": "a" * 32, "status": "running"})
+        self.assertEqual(response, {"run_id": run_id, "status": "running"})
         self.assertEqual(len(background.tasks), 1)
         self.assertEqual(background.tasks[0].func, server._execute_agent_background)
+        self.assertEqual(background.tasks[0].args[:2], (run_id, payload))
+        self.assertIsInstance(background.tasks[0].args[2], threading.Event)
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS.pop(run_id, None)
 
     def test_background_worker_persists_terminal_result(self):
         from unittest.mock import patch
 
         payload = server.AgentPlanRequest(task="Read a public page")
+        import threading
         result = {"status": "completed", "steps": [], "findings": []}
+        cancel_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS["run-123"] = cancel_event
         with patch("server._agent_run_execute", return_value=result) as execute:
             with patch("server.finish_run") as finish:
-                server._execute_agent_background("run-123", payload)
-        execute.assert_called_once_with(payload, run_id="run-123")
+                server._execute_agent_background("run-123", payload, cancel_event)
+        execute.assert_called_once_with(payload, run_id="run-123", cancel_event=cancel_event)
         finish.assert_called_once_with("run-123", "completed", result)
+        with server._AGENT_CANCEL_LOCK:
+            self.assertNotIn("run-123", server._AGENT_CANCEL_EVENTS)
 
     def test_background_worker_records_safe_failure(self):
         from fastapi import HTTPException
         from unittest.mock import patch
 
+        import threading
         payload = server.AgentPlanRequest(task="Read a public page")
+        cancel_event = threading.Event()
         with patch("server._agent_run_execute", side_effect=HTTPException(503, "unavailable")):
             with patch("server.finish_run") as finish:
-                server._execute_agent_background("run-456", payload)
+                server._execute_agent_background("run-456", payload, cancel_event)
         finish.assert_called_once_with("run-456", "failed", {"error": "unavailable"})
+
+    def test_remote_interactive_agent_start_is_rejected_before_queueing(self):
+        from fastapi import BackgroundTasks, HTTPException
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        payload = server.AgentPlanRequest(
+            task="https://example.com",
+            browser_engine="playwright_cdp",
+        )
+        request = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.8"),
+            headers={},
+        )
+        with patch("server.create_run") as create:
+            with self.assertRaises(HTTPException) as caught:
+                server.agent_start(payload, request, BackgroundTasks())
+        self.assertEqual(caught.exception.status_code, 403)
+        create.assert_not_called()
+
+    def test_agent_cancel_endpoint_is_registered(self):
+        routes = [
+            route for route in server.app.routes
+            if getattr(route, "path", None) == "/api/agent/history/{run_id}/cancel"
+            and "POST" in getattr(route, "methods", set())
+        ]
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0].endpoint.__name__, "agent_cancel")
+
+    def test_agent_cancel_sets_only_the_active_run_event(self):
+        import threading
+        from unittest.mock import patch
+
+        run_id = "d" * 32
+        event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS[run_id] = event
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                response = server.agent_cancel(run_id)
+            self.assertEqual(response, {"run_id": run_id, "status": "cancelling"})
+            self.assertTrue(event.is_set())
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+
+    def test_agent_cancel_rejects_finished_runs(self):
+        from fastapi import HTTPException
+        from unittest.mock import patch
+
+        with patch("server.read_run", return_value={"status": "completed"}):
+            with self.assertRaises(HTTPException) as caught:
+                server.agent_cancel("e" * 32)
+        self.assertEqual(caught.exception.status_code, 409)
 
     def test_history_endpoints_are_registered(self):
         paths = {

@@ -19,6 +19,20 @@ class HybridPlannerTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertIsNone(agent_hybrid.run_hybrid_agent("find something", lambda q, n: [], lambda u: {}))
 
+    def test_hybrid_planner_checks_cancellation_after_provider_response(self):
+        from server import AgentRunCancelled
+
+        cancel_check = Mock(side_effect=[None, AgentRunCancelled()])
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", return_value=api_response([])) as post:
+                with self.assertRaises(AgentRunCancelled):
+                    agent_hybrid.run_hybrid_agent(
+                        "research", lambda q, n: [], lambda url: {},
+                        cancel_check=cancel_check,
+                    )
+        post.assert_called_once()
+        self.assertEqual(cancel_check.call_count, 2)
+
     def test_model_selects_search_then_returns_answer(self):
         tool_call = {
             "type": "function_call", "name": "search_web",
@@ -32,15 +46,21 @@ class HybridPlannerTests(unittest.TestCase):
             "title": "বাংলাদেশ", "url": "https://example.com",
             "snippet": "তথ্য", "source": "Test",
         }])
+        progress_snapshots = []
         with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
             with patch.object(agent_hybrid.requests, "post", side_effect=[
                 api_response([tool_call]), api_response([final])
             ]) as post:
-                result = agent_hybrid.run_hybrid_agent("বাংলাদেশ সম্পর্কে জানাও", search_fn, lambda url: {})
+                result = agent_hybrid.run_hybrid_agent(
+                    "বাংলাদেশ সম্পর্কে জানাও", search_fn, lambda url: {},
+                    progress_callback=progress_snapshots.append,
+                )
         self.assertEqual(result["answer"], "উৎসভিত্তিক উত্তর")
         self.assertEqual(result["agent_mode"], "hybrid_ai")
         search_fn.assert_called_once_with("বাংলাদেশ", 5)
         self.assertEqual(post.call_count, 2)
+        self.assertTrue(progress_snapshots)
+        self.assertEqual(progress_snapshots[-1][0]["action"], "ai_search")
         second_input = post.call_args_list[1].kwargs["json"]["input"]
         self.assertTrue(any(item.get("type") == "function_call_output" for item in second_input))
         self.assertFalse(post.call_args.kwargs["json"]["store"])

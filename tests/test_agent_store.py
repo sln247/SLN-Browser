@@ -52,6 +52,12 @@ class AgentStoreTests(unittest.TestCase):
         self.assertEqual(len(record["result"]["steps"]), 100)
         self.assertEqual(record["result"]["steps"][-1]["detail"], "124")
 
+    def test_cancelled_is_a_supported_terminal_status(self):
+        run_id = agent_store.create_run("Stop a task")
+        agent_store.finish_run(run_id, "cancelled", {"steps": [], "findings": []})
+        record = agent_store.read_run(run_id)
+        self.assertEqual(record["status"], "cancelled")
+
     def test_unknown_run_returns_none(self):
         self.assertIsNone(agent_store.read_run("missing"))
 
