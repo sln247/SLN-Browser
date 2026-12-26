@@ -20,8 +20,6 @@ MAX_EVIDENCE_CHARS = 14_000
 MAX_TASK_CHARS = 1_000
 MAX_QUERY_CHARS = 300
 MAX_FINAL_CHARS = 8_000
-DEFAULT_MODEL = "gpt-6.3-astra"
-
 TOOLS = [
     {
         "type": "function",
