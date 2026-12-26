@@ -1,0 +1,96 @@
+"""Small persistent task history for SLN Agent; uses only Python stdlib."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+_DB_PATH = Path(os.environ.get("SLN_AGENT_DB", "sln_agent.sqlite3"))
+_LOCK = threading.RLock()
+
+
+def _connect() -> sqlite3.Connection:
+    _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(str(_DB_PATH), timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=10000")
+    return connection
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _initialize() -> None:
+    with _LOCK, _connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS agent_runs (
+                id TEXT PRIMARY KEY,
+                task TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                result_json TEXT NOT NULL DEFAULT '{}'
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_agent_runs_updated ON agent_runs(updated_at DESC)")
+
+
+def create_run(task: str) -> str:
+    _initialize()
+    run_id = uuid.uuid4().hex
+    now = _now()
+    with _LOCK, _connect() as db:
+        db.execute(
+            "INSERT INTO agent_runs(id, task, status, created_at, updated_at) VALUES(?,?,?,?,?)",
+            (run_id, task[:1000], "running", now, now),
+        )
+    return run_id
+
+
+def finish_run(run_id: str, status: str, result: dict[str, Any]) -> None:
+    _initialize()
+    allowed = {"completed", "partial", "failed"}
+    final_status = status if status in allowed else "failed"
+    payload = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    # Keep the database bounded even if an upstream tool returns an unexpectedly large payload.
+    if len(payload.encode("utf-8")) > 256_000:
+        payload = json.dumps({"error": "result_truncated", "status": final_status}, ensure_ascii=False)
+    with _LOCK, _connect() as db:
+        db.execute(
+            "UPDATE agent_runs SET status=?, updated_at=?, result_json=? WHERE id=?",
+            (final_status, _now(), payload, run_id),
+        )
+
+
+def list_runs(limit: int = 20) -> list[dict[str, Any]]:
+    _initialize()
+    with _LOCK, _connect() as db:
+        rows = db.execute(
+            "SELECT id, task, status, created_at, updated_at FROM agent_runs ORDER BY updated_at DESC LIMIT ?",
+            (max(1, min(int(limit), 50)),),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def read_run(run_id: str) -> dict[str, Any] | None:
+    _initialize()
+    with _LOCK, _connect() as db:
+        row = db.execute(
+            "SELECT id, task, status, created_at, updated_at, result_json FROM agent_runs WHERE id=?",
+            (run_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    result = dict(row)
+    try:
+        result["result"] = json.loads(result.pop("result_json"))
+    except (TypeError, ValueError):
+        result["result"] = {}
+    return result
