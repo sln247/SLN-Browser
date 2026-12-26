@@ -190,7 +190,7 @@ def is_sensitive_field(metadata: dict[str, Any]) -> bool:
     return bool(SENSITIVE_FIELD_WORDS.search(label))
 
 
-def _guard_route(route: Any) -> None:
+async def _guard_route(route: Any) -> None:
     """Block private-network and unsupported-protocol requests made by the page."""
     request_url = route.request.url
     scheme = urlsplit(request_url).scheme.lower()
