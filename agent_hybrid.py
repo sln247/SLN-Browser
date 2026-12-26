@@ -94,6 +94,8 @@ def run_hybrid_agent(
     findings: list[dict[str, str]] = []
     steps: list[dict[str, str]] = []
     seen_urls: set[str] = set()
+    # Only sessions and link indices exposed by this exact run may be followed.
+    allowed_links: dict[str, set[int]] = {}
     tool_calls = 0
     pages_opened = 0
     evidence_size = 0
@@ -192,17 +194,27 @@ def run_hybrid_agent(
                             }
                             if text:
                                 findings.append(finding)
+                            session_id = str(page.get("session_id", ""))[:64]
+                            exposed_links = [
+                                item for item in page.get("links", [])[:20]
+                                if isinstance(item, dict)
+                                and isinstance(item.get("index"), int)
+                                and not isinstance(item.get("index"), bool)
+                                and 0 <= item["index"] < 100
+                            ]
+                            if (len(session_id) == 32
+                                    and all(char in "0123456789abcdef" for char in session_id.lower())):
+                                allowed_links[session_id] = {item["index"] for item in exposed_links}
                             result = {"ok": True, "page": {
                                 **finding,
                                 "text": text,
-                                "session_id": str(page.get("session_id", ""))[:64],
+                                "session_id": session_id,
                                 "links": [
                                     {
                                         "index": item.get("index"),
                                         "text": str(item.get("text", ""))[:180],
                                     }
-                                    for item in page.get("links", [])[:20]
-                                    if isinstance(item, dict)
+                                    for item in exposed_links
                                 ],
                             }}
                             steps.append({"action": "ai_open_page", "status": "completed", "detail": f"পড়া হয়েছে: {finding['title'][:140]}"})
@@ -215,6 +227,8 @@ def run_hybrid_agent(
                             raise ValueError("Invalid browser session.")
                         if isinstance(index, bool) or not isinstance(index, int) or index < 0 or index >= 100:
                             raise ValueError("Invalid link index.")
+                        if session_id not in allowed_links or index not in allowed_links[session_id]:
+                            raise ValueError("Link was not exposed by an open_page call in this run.")
                         if pages_opened >= MAX_PAGES:
                             result = {"ok": False, "error": "Page budget reached."}
                         else:
@@ -239,6 +253,14 @@ def run_hybrid_agent(
                                 }
                                 if text:
                                     findings.append(finding)
+                                exposed_links = [
+                                    item for item in page.get("links", [])[:20]
+                                    if isinstance(item, dict)
+                                    and isinstance(item.get("index"), int)
+                                    and not isinstance(item.get("index"), bool)
+                                    and 0 <= item["index"] < 100
+                                ]
+                                allowed_links[session_id] = {item["index"] for item in exposed_links}
                                 result = {"ok": True, "page": {
                                     **finding,
                                     "text": text,
@@ -248,8 +270,7 @@ def run_hybrid_agent(
                                             "index": item.get("index"),
                                             "text": str(item.get("text", ""))[:180],
                                         }
-                                        for item in page.get("links", [])[:20]
-                                        if isinstance(item, dict)
+                                        for item in exposed_links
                                     ],
                                 }}
                                 steps.append({"action": "ai_click_link", "status": "completed", "detail": f"লিংক অনুসরণ করে পড়া হয়েছে: {finding['title'][:120]}"})
