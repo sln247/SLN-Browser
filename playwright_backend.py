@@ -47,7 +47,8 @@ SENSITIVE_FIELD_WORDS = re.compile(
 )
 HIGH_RISK_FORM_WORDS = re.compile(
     r"\b(payment|credit card|debit card|bank|transfer|withdraw|delete|remove|"
-    r"password|login|log in|sign in|sign up|purchase|checkout|buy now|subscribe)\b",
+    r"password|login|log in|sign in|sign up|purchase|checkout|buy now|subscribe|"
+    r"account|order|refund)\b",
     re.IGNORECASE,
 )
 
