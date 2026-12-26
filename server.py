@@ -494,6 +494,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     """Run a bounded, read-only task using SLN search and its HTML browser."""
     task = payload.task.strip()
     url_match = re.search(r"https?://[^\s]+", task)
+    is_direct_url = bool(url_match)
     steps: list[dict[str, str]] = []
     findings: list[dict[str, str]] = []
     errors: list[str] = []
