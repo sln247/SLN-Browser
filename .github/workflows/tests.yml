@@ -20,14 +20,14 @@ jobs:
       - name: Download source archive
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$SOURCE_REPO/tarball/refs/heads/$SOURCE_REF" \
+            "https://api.github.com/repos/$SOURCE_REPO/tarball/$SOURCE_SHA" \
             --output source.tar.gz
           mkdir source
           tar -xzf source.tar.gz --strip-components=1 -C source
@@ -49,14 +49,14 @@ jobs:
       - name: Download source archive
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$SOURCE_REPO/tarball/refs/heads/$SOURCE_REF" \
+            "https://api.github.com/repos/$SOURCE_REPO/tarball/$SOURCE_SHA" \
             --output source.tar.gz
           mkdir source
           tar -xzf source.tar.gz --strip-components=1 -C source

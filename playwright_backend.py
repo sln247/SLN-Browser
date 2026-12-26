@@ -39,6 +39,12 @@ DANGEROUS_ACTION_WORDS = re.compile(
     r"book|reserve|order|publish|post|transfer|withdraw|login|log in)\b",
     re.IGNORECASE,
 )
+SENSITIVE_FIELD_WORDS = re.compile(
+    r"\b(password|passcode|one.time.code|otp|verification code|security code|"
+    r"cvv|cvc|credit card|debit card|card number|bank account|routing number|"
+    r"account number|social security|ssn|national id|pin)\b",
+    re.IGNORECASE,
+)
 
 _playwright_manager: Any = None
 _browser: Any = None
@@ -166,6 +172,24 @@ def is_mutating_control(metadata: dict[str, Any]) -> bool:
     return bool(DANGEROUS_ACTION_WORDS.search(label))
 
 
+def is_sensitive_field(metadata: dict[str, Any]) -> bool:
+    """Identify authentication, one-time-code and payment fields before typing."""
+    field_type = str(metadata.get("type", "")).strip().lower()
+    autocomplete = str(metadata.get("autocomplete", "")).strip().lower()
+    if field_type == "password":
+        return True
+    if autocomplete in {
+        "username", "current-password", "new-password", "one-time-code",
+        "cc-name", "cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc",
+    }:
+        return True
+    label = " ".join(
+        str(metadata.get(key, ""))
+        for key in ("name", "aria_label", "placeholder", "title", "label", "labels", "text")
+    )
+    return bool(SENSITIVE_FIELD_WORDS.search(label))
+
+
 async def _guard_route(route: Any) -> None:
     """Block private-network and unsupported-protocol requests made by the page."""
     request_url = route.request.url
@@ -245,7 +269,57 @@ class InteractiveBrowserSession:
                             text: (a.innerText || a.getAttribute('aria-label') || a.href || '').trim().slice(0, 300),
                             url: a.href
                         }))
-                        .filter((a) => /^https?:/i.test(a.url))
+                        .filter((a) => /^https?:/i.test(a.url)),
+                    fields: Array.from(document.querySelectorAll('input, textarea, [contenteditable="true"]'))
+                        .filter((el) => {
+                            const type = String(el.getAttribute('type') || '').toLowerCase();
+                            const style = window.getComputedStyle(el);
+                            const rect = el.getBoundingClientRect();
+                            return !['password', 'hidden', 'submit', 'button', 'file', 'checkbox', 'radio', 'image'].includes(type)
+                                && style.display !== 'none'
+                                && style.visibility !== 'hidden'
+                                && rect.width > 0
+                                && rect.height > 0;
+                        })
+                        .slice(0, 30)
+                        .map((el) => {
+                            const tag = el.tagName.toLowerCase();
+                            const name = el.getAttribute('name') || '';
+                            let selector = '';
+                            if (el.id) {
+                                selector = '#' + CSS.escape(el.id);
+                            } else if (name && /^[a-zA-Z0-9_-]+$/.test(name)) {
+                                selector = tag + '[name="' + name + '"]';
+                            } else {
+                                const parts = [];
+                                let node = el;
+                                while (node && node.nodeType === 1 && node !== document.body) {
+                                    let part = node.tagName.toLowerCase();
+                                    const siblings = node.parentElement
+                                        ? Array.from(node.parentElement.children).filter((s) => s.tagName === node.tagName)
+                                        : [];
+                                    if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')';
+                                    parts.unshift(part);
+                                    if (node.id) {
+                                        parts[0] = '#' + CSS.escape(node.id);
+                                        break;
+                                    }
+                                    node = node.parentElement;
+                                }
+                                selector = parts.join(' > ');
+                            }
+                            return {
+                                selector: selector.slice(0, 512),
+                                tag,
+                                type: String(el.getAttribute('type') || '').slice(0, 30),
+                                name: name.slice(0, 100),
+                                placeholder: String(el.getAttribute('placeholder') || '').slice(0, 160),
+                                aria_label: String(el.getAttribute('aria-label') || '').slice(0, 160),
+                                autocomplete: String(el.getAttribute('autocomplete') || '').slice(0, 80),
+                                label: Array.from(el.labels || []).map((label) => (label.innerText || '').trim()).join(' ').slice(0, 160)
+                            };
+                        })
+                        .filter((field) => Boolean(field.selector))
                 })"""
             )
         except PlaywrightTimeoutError as exc:
@@ -266,6 +340,10 @@ class InteractiveBrowserSession:
             "title": str(page_data.get("title", ""))[:500],
             "text": str(page_data.get("text", ""))[:MAX_PAGE_TEXT_LENGTH],
             "links": links,
+            "fields": [
+                item for item in page_data.get("fields", [])
+                if isinstance(item, dict) and not is_sensitive_field(item)
+            ][:30],
             "capabilities": interactive_browser_status()["capabilities"],
         }
 
@@ -405,13 +483,17 @@ async def fill_interactive(
                     role: el.getAttribute('role') || '',
                     text: (el.innerText || '').slice(0, 200),
                     aria_label: el.getAttribute('aria-label') || '',
+                    name: el.getAttribute('name') || '',
+                    placeholder: el.getAttribute('placeholder') || '',
+                    autocomplete: el.getAttribute('autocomplete') || '',
+                    labels: Array.from(el.labels || []).map(label => (label.innerText || '').trim()).join(' '),
                     value: el.value || '',
                     title: el.getAttribute('title') || '',
                     in_form: Boolean(el.closest('form'))
                 })"""
             )
-            if str(metadata.get("type", "")).lower() == "password" and not confirmed:
-                raise HTTPException(409, "Password field-এ লেখা পাঠাতে স্পষ্ট confirmation প্রয়োজন।")
+            if is_sensitive_field(metadata) and not confirmed:
+                raise HTTPException(409, "Authentication বা payment field-এ লেখা পাঠানো নিরাপত্তার কারণে বন্ধ।")
             await locator.fill(text, timeout=ACTION_TIMEOUT_MS)
         except HTTPException:
             raise

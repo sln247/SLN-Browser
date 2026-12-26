@@ -9,6 +9,7 @@ from playwright_backend import (
     click_interactive,
     close_interactive_session,
     create_interactive_session,
+    fill_interactive,
     run_browser_coroutine,
     scroll_interactive,
 )
@@ -25,6 +26,8 @@ class BrowserBackend(Protocol):
     def click_link(self, session_id: str, index: int) -> dict[str, Any]: ...
 
     def scroll_page(self, session_id: str, delta_y: int) -> dict[str, Any]: ...
+
+    def fill_field(self, session_id: str, selector: str, text: str) -> dict[str, Any]: ...
 
     def close_session(self, session_id: str) -> bool: ...
 
@@ -43,6 +46,9 @@ class LocalHTTPBrowserBackend:
 
     def scroll_page(self, session_id: str, delta_y: int) -> dict[str, Any]:
         raise HTTPException(400, "SLN Local HTTP browser scroll সমর্থন করে না।")
+
+    def fill_field(self, session_id: str, selector: str, text: str) -> dict[str, Any]:
+        raise HTTPException(400, "SLN Local HTTP browser arbitrary field typing সমর্থন করে না।")
 
     def close_session(self, session_id: str) -> bool:
         return close_session(session_id)
@@ -67,6 +73,12 @@ class PlaywrightCDPBrowserBackend:
         return run_browser_coroutine(
             scroll_interactive(session_id, delta_y),
             timeout=30,
+        )
+
+    def fill_field(self, session_id: str, selector: str, text: str) -> dict[str, Any]:
+        return run_browser_coroutine(
+            fill_interactive(session_id, selector, text, confirmed=False),
+            timeout=20,
         )
 
     def close_session(self, session_id: str) -> bool:

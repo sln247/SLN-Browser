@@ -125,8 +125,8 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ### Phase 1 — browser backend contract (in progress)
 - Added `GET /api/browser/capabilities` and an optional Playwright/CDP backend behind a separate dependency file.
 - Added Browser-workspace controls for navigation, link following, field fill, click, scroll and screenshots when the backend is configured.
-- The Agent now routes its bounded `open_page`, `open_pages`, `click_link` and optional `scroll_page` tools through the selected HTTP or Playwright backend; scroll is advertised only when the interactive backend is configured.
-- The Agent's browser paths are read-only; per-page sessions are closed after extraction and any remaining Local HTTP or Playwright sessions are closed in a final cleanup path.
+- The Agent routes bounded `open_page`, `open_pages`, `click_link`, optional `scroll_page`, and explicit-request `fill_field` tools through the selected backend. Scroll and fill are advertised only when the Interactive backend is configured; fill is restricted to the current run's own sessions, omits password/OTP/payment fields from page metadata, blocks them server-side, and never submits a form.
+- The Agent reads public pages; in SLN Interactive it can fill visible non-password text/search fields only after an explicit user request, without submitting forms. Per-page sessions are closed after extraction and any remaining Local HTTP or Playwright sessions are closed in a final cleanup path.
 - Added a formal synchronous `BrowserBackend` Protocol and explicit Local HTTP / Playwright CDP adapters in `browser_backends.py`; contract tests verify engine selection and delegation. Browser workspace's direct control endpoints still use the interactive backend API and can be consolidated in a later pass.
 
 ### Phase 2 — real browser execution (implementation in progress)
@@ -139,7 +139,7 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 
 ### Phase 3 — autonomous task execution (in progress)
 - Connected the existing planner's open/read/follow-link tools to the selected Playwright/CDP backend when configured.
-- Keep the agent read-only until a separate confirmation design for form submission and website mutations is implemented.
+- Keep the Agent non-submitting: public text-field filling is allowed only after explicit user request; form submission and website mutations stay unavailable until a separate confirmation and approval design is implemented.
 - Added asynchronous Agent run startup and SQLite-backed live step progress via `POST /api/agent/start` and `GET /api/agent/history/{run_id}`; the Agent workspace polls and renders steps while work continues. The existing synchronous `/api/agent/run` remains available for compatibility.
 - Added one bounded retry for transient public page-read timeouts, connection failures and upstream 502/503/504 errors; 429 rate limits and policy/client errors are deliberately not retried, and retry attempts are reported as Agent steps.
 - Added cooperative cancellation for background Agent runs via `POST /api/agent/history/{run_id}/cancel` and a Cancel control in the Agent workspace; cancellation checks run between hybrid planner turns/tool calls, search/recovery stages, page batches and final synthesis. Completed findings are retained. Active HTTP/CDP calls are not force-killed and must finish or time out.

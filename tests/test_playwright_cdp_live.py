@@ -61,6 +61,8 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
                 </head><body>
                   <label for="query">Search</label>
                   <input id="query" type="text">
+                  <input id="secret" type="password">
+                  <input id="card" type="text" placeholder="Credit card number">
                   <button id="reveal" type="button"
                     onclick="document.querySelector('#result').textContent='Clicked successfully'">
                     Reveal details
@@ -76,6 +78,27 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
 
         session_id = backend.run_browser_coroutine(create_fixture_session(), timeout=30)
         try:
+            async def read_snapshot():
+                return await backend._get_session(session_id).snapshot()
+
+            initial_snapshot = backend.run_browser_coroutine(read_snapshot(), timeout=10)
+            selectors = [field["selector"] for field in initial_snapshot["fields"]]
+            self.assertIn("#query", selectors)
+            self.assertNotIn("#secret", selectors)
+            self.assertNotIn("#card", selectors)
+            with self.assertRaises(HTTPException) as password_error:
+                backend.run_browser_coroutine(
+                    backend.fill_interactive(session_id, "#secret", "not-allowed"),
+                    timeout=20,
+                )
+            self.assertEqual(password_error.exception.status_code, 409)
+            with self.assertRaises(HTTPException) as card_error:
+                backend.run_browser_coroutine(
+                    backend.fill_interactive(session_id, "#card", "test value"),
+                    timeout=20,
+                )
+            self.assertEqual(card_error.exception.status_code, 409)
+
             backend.run_browser_coroutine(
                 backend.fill_interactive(session_id, "#query", "SLN Browser smoke"),
                 timeout=20,

@@ -164,6 +164,86 @@ class HybridPlannerTests(unittest.TestCase):
         legacy_session.assert_not_called()
         self.assertEqual(result["findings"][1]["snippet"], "Rendered details")
 
+    def test_model_can_fill_a_public_text_field_only_with_interactive_backend(self):
+        session_id = "f" * 32
+        open_call = {
+            "type": "function_call", "name": "open_page",
+            "call_id": "call_open_fill", "arguments": '{"url":"https://example.com"}',
+        }
+        fill_call = {
+            "type": "function_call", "name": "fill_field",
+            "call_id": "call_fill",
+            "arguments": '{"session_id":"' + session_id + '","selector":"#search","text":"Bangladesh"}',
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "Search field পূরণ করা হয়েছে।"}],
+        }
+        page = {
+            "session_id": session_id,
+            "url": "https://example.com",
+            "title": "Example",
+            "text": "Search page",
+            "links": [],
+            "fields": [{
+                "selector": "#search", "tag": "input", "type": "search",
+                "name": "q", "placeholder": "Search the web",
+                "aria_label": "Search", "label": "Search",
+            }],
+        }
+        open_fn = Mock(return_value=page)
+        fill_fn = Mock(return_value=page)
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([open_call]), api_response([fill_call]), api_response([final])
+            ]) as post:
+                result = agent_hybrid.run_hybrid_agent(
+                    "Search field-এ Bangladesh লিখে দাও",
+                    lambda q, n: [],
+                    open_fn,
+                    fill_fn=fill_fn,
+                )
+        fill_fn.assert_called_once_with(session_id, "#search", "Bangladesh")
+        tool_names = [tool["name"] for tool in post.call_args_list[0].kwargs["json"]["tools"]]
+        self.assertIn("fill_field", tool_names)
+        self.assertIn("#search", str(post.call_args_list[1].kwargs["json"]["input"]))
+        self.assertEqual(result["steps"][-1]["action"], "ai_fill_field")
+        self.assertIn("form submit করা হয়নি", result["steps"][-1]["detail"])
+
+    def test_fill_field_rejects_session_not_opened_in_this_run(self):
+        session_id = "e" * 32
+        fill_call = {
+            "type": "function_call", "name": "fill_field",
+            "call_id": "call_fill_foreign",
+            "arguments": '{"session_id":"' + session_id + '","selector":"#q","text":"hello"}',
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "বিদেশি session প্রত্যাখ্যাত"}],
+        }
+        fill_fn = Mock()
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([fill_call]), api_response([final])
+            ]):
+                result = agent_hybrid.run_hybrid_agent(
+                    "Search field-এ hello লিখে দাও",
+                    lambda q, n: [],
+                    lambda url: {},
+                    fill_fn=fill_fn,
+                )
+        fill_fn.assert_not_called()
+        self.assertEqual(result["steps"][0]["status"], "failed")
+
+    def test_fill_field_is_not_advertised_for_local_http_backend(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", return_value=api_response([])) as post:
+                agent_hybrid.run_hybrid_agent(
+                    "research", lambda q, n: [], lambda url: {}
+                )
+        tool_names = [tool["name"] for tool in post.call_args.kwargs["json"]["tools"]]
+        self.assertNotIn("fill_field", tool_names)
+
     def test_model_can_scroll_interactive_page_for_lazy_loaded_content(self):
         session_id = "d" * 32
         open_call = {

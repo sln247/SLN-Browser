@@ -47,6 +47,23 @@ class BrowserBackendContractTests(unittest.TestCase):
             self.assertTrue(backend.close_session("local-session"))
         close.assert_called_once_with("local-session")
 
+    def test_local_backend_rejects_arbitrary_field_filling(self):
+        backend = browser_backends.LocalHTTPBrowserBackend()
+        with self.assertRaises(HTTPException) as caught:
+            backend.fill_field("a" * 32, "#q", "hello")
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_interactive_backend_delegates_field_filling_without_confirmation(self):
+        page = {"session_id": "f" * 32, "url": "https://example.com"}
+        backend = browser_backends.PlaywrightCDPBrowserBackend()
+        with patch.object(browser_backends, "fill_interactive", return_value=None) as fill:
+            with patch.object(browser_backends, "run_browser_coroutine", return_value=page) as run:
+                result = backend.fill_field("f" * 32, "#q", "hello")
+        self.assertEqual(result, page)
+        fill.assert_called_once_with("f" * 32, "#q", "hello", confirmed=False)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["timeout"], 20)
+
     def test_interactive_backend_closes_session_through_browser_loop(self):
         backend = browser_backends.PlaywrightCDPBrowserBackend()
         with patch.object(browser_backends, "run_browser_coroutine", return_value=True) as run:

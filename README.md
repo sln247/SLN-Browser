@@ -65,7 +65,7 @@ New endpoints:
 - `POST /api/agent/plan` — JSON: `{"task":"Open https://example.com and inspect the page"}`
 - `POST /api/agent/run` — JSON: `{"task":"Research a topic or open https://example.com"}`; searches when no URL is supplied, then reads a bounded set of public pages through the selected SLN browser engine and returns extracted source snippets and step status. Transient page-read timeouts, connection failures and upstream 502/503/504 responses receive at most one short retry; 429 rate limits and policy/client errors are not retried. `POST /api/agent/start` starts the same workflow in the background and returns a `run_id`; poll `GET /api/agent/history/{run_id}` to see persisted step-by-step progress before the final result. Request cooperative cancellation with `POST /api/agent/history/{run_id}/cancel`; cancellation is checked between planner turns, tool calls and browser/search stages, while an already-running network request is allowed to finish or time out. Completed findings are retained. The Agent workspace exposes a Cancel button while a background run is active. Incomplete or cancelled runs with saved results can be continued through `POST /api/agent/history/{run_id}/resume`; the workspace offers a Resume button and skips previously collected source URLs.
 
-**Important limitations:** SLN Local is an HTTP/HTML/document reader, not a graphical browser; it does not execute page JavaScript, render pixels or scroll a viewport. When the optional SLN Interactive CDP backend is configured, the Agent can use an isolated Chromium context to render JavaScript pages, follow links and scroll. The Agent remains read-only in both modes: it does not log in, fill or submit forms, purchase, post, delete or modify websites. AI-directed planning requires an optional OpenAI/Gemini provider key; without one, SLN uses its deterministic rule-based fallback. Private/local network destinations are blocked. Interactive browser sessions are bounded and closed after each Agent run.
+**Important limitations:** SLN Local is an HTTP/HTML/document reader, not a graphical browser; it does not execute page JavaScript, render pixels or scroll a viewport. When the optional SLN Interactive CDP backend is configured, the Agent can use an isolated Chromium context to render JavaScript pages, follow links and scroll. The Agent does not log in or submit forms. In SLN Interactive only, it may fill a visible public text/search field when the user explicitly asks; password fields are excluded and no website data is changed. AI-directed planning requires an optional OpenAI/Gemini provider key; without one, SLN uses its deterministic rule-based fallback. Private/local network destinations are blocked. Interactive browser sessions are bounded and closed after each Agent run.
 
 SLN Browser does not use TinyFish APIs, accounts, SDKs or cloud dependencies. TinyFish is used only as a public product/architecture research reference; SLN's browser and Agent runtime are implemented independently.
 
@@ -79,7 +79,7 @@ Agent runs are now recorded in a local SQLite database using Python's standard l
 - `GET /api/agent/history/{run_id}` returns one saved run and its result.
 - Set `SLN_AGENT_DB` to choose a database path; the default is `sln_agent.sqlite3`.
 
-This adds durable run history, not yet resumable execution or long-term semantic memory. The Agent uses Hybrid AI planning when an optional provider is configured; otherwise it falls back to the deterministic rule planner. Both paths remain read-only. Run tests with `python -m unittest discover -s tests -v`.
+The Agent now supports findings-level resume for cancelled, partial or failed runs; full browser-session snapshots and long-term semantic memory are not included. Hybrid AI planning remains optional, with the deterministic rule planner as fallback. Both paths remain non-submitting; text-field filling is available only in Interactive mode after an explicit request. Run tests with `python -m unittest discover -s tests -v`.
 
 
 ## Agent document extraction
@@ -107,7 +107,7 @@ The OpenAI Agents SDK is optional. When it is unavailable (for example, because 
 
 ### Gemini REST integration
 
-Gemini uses Google's official REST APIs through `requests`; no Google SDK or additional Python dependency is required. Evidence synthesis uses `generateContent`; the Hybrid AI Planner uses the official Interactions API function-calling flow with the same server-owned read-only tools and existing URL, page, evidence and tool-call limits. The planner uses stateless requests with `store: false` and replays the bounded interaction steps locally. The default model is `gemini-3.8-flash` (override with `GEMINI_MODEL`). See Google's [REST API reference](https://ai.google.dev/api/generate-content), [function-calling guide](https://ai.google.dev/gemini-api/docs/function-calling), and [model list](https://ai.google.dev/gemini-api/docs/models). A live API call still requires a valid Google AI Studio API key, model access, network connectivity and any applicable quota/billing.
+Gemini uses Google's official REST APIs through `requests`; no Google SDK or additional Python dependency is required. Evidence synthesis uses `generateContent`; the Hybrid AI Planner uses the official Interactions API function-calling flow with the same server-owned bounded browser tools and existing URL, page, evidence and tool-call limits. The planner uses stateless requests with `store: false` and replays the bounded interaction steps locally. The default model is `gemini-3.8-flash` (override with `GEMINI_MODEL`). See Google's [REST API reference](https://ai.google.dev/api/generate-content), [function-calling guide](https://ai.google.dev/gemini-api/docs/function-calling), and [model list](https://ai.google.dev/gemini-api/docs/models). A live API call still requires a valid Google AI Studio API key, model access, network connectivity and any applicable quota/billing.
 
 Unit tests mock both providers. They verify request shape, key placement, tool-call handling and deterministic fallback, but do not claim a live provider call or Android/Termux network test.
 
@@ -116,7 +116,7 @@ Unit tests mock both providers. They verify request shape, key placement, tool-c
 
 When an AI provider is configured on the server, `POST /api/agent/run` can use the
 optional Hybrid AI Planner. The model dynamically chooses between application-owned,
-read-only tools: `search_web` (SLN's existing search endpoint), `open_page` (read one page),
+bounded tools: `search_web` (SLN's existing search endpoint), `open_page` (read one page),
 `open_pages` (read 2–4 independent sources concurrently), and `click_link` (follow a link
 from an opened page). It can inspect tool results and choose a next step, rather than
 following only the fixed Rule Planner sequence.
@@ -125,8 +125,7 @@ The deterministic Rule-Based Planner remains in place as the safety controller a
 The model cannot make arbitrary network requests, execute arbitrary code or inject JavaScript. When SLN Interactive is selected, the isolated browser itself executes the website's JavaScript to render the page. The current limits
 are four model turns, six tool calls, four opened pages, at most three concurrent page
 workers, and 14,000 characters of collected page evidence. URL validation, redirect validation, response-size limits and request timeouts
-remain enforced by the Browser Engine. The model is not allowed to log in, submit forms,
-purchase, post, delete, or modify websites. Page content is treated as untrusted evidence.
+remain enforced by the Browser Engine. The model may fill a visible public non-password text/search field only when the user explicitly asks; it is not allowed to log in, submit forms, purchase, post, delete, or modify website data. Page content is treated as untrusted evidence.
 
 The Hybrid AI path supports OpenAI Responses function calling and Gemini Interactions API function calling through the already-required `requests` package. The `open_pages` tool reserves page budget before starting workers, uses separate BrowserSession instances, preserves source order, and retains successful results when one source fails; no new mandatory dependency is added. If the selected API is disabled, unavailable, or returns an unusable response, the existing deterministic Agent workflow runs instead. Configure `SLN_AI_PROVIDER`, the selected provider key, and optional model name only in the server environment. Unit tests mock API responses; live API calls and Android/Termux network execution have not been verified by those tests.
 
@@ -137,8 +136,8 @@ link extracted from that same browser session. When SLN Interactive is selected,
 can also call `scroll_page` to reveal lazy-loaded content. The model reuses the returned
 `session_id` and link `index`; the selected Browser Engine validates the destination
 and redirects. Followed pages count toward the same four-page and six-tool-call limits,
-and only bounded page evidence is sent back to the model. The workflow remains read-only:
-no login, form submission, or website mutation. With SLN Local, navigation is HTTP/HTML;
+and only bounded page evidence is sent back to the model. The workflow remains non-submitting:
+no login, form submission, or website data mutation. Explicit field filling is limited to the current run's own interactive sessions. With SLN Local, navigation is HTTP/HTML;
 with SLN Interactive, the browser renders JavaScript pages. The feature is covered by
 mocked unit tests; a live CDP browser and Android/Termux runtime still require testing.
 
@@ -163,7 +162,7 @@ The interactive API provides:
 
 Interactive control endpoints accept direct localhost clients only. Do not expose the CDP endpoint or this unauthenticated local application through a public reverse proxy. Requests initiated by pages are checked against the existing public-URL validator, but DNS rebinding is not fully eliminated; do not use this as a public multi-user browser service yet.
 
-Playwright's CDP connection supports Chromium-based browsers. It is lower-fidelity than Playwright's native browser protocol. Android Chrome control through ADB is a separate experimental route and has **not** been verified by SLN on a real Android/Termux device. The default SLN HTTP browser remains available without installing Playwright or Chromium. The Browser workspace and AI Agent can both select this backend when it is configured. The Agent resolves both browser engines through the shared `BrowserBackend` protocol in `browser_backends.py`, keeping engine-specific navigation, link, scroll and cleanup behavior behind one SLN-owned contract. The Agent reuses its bounded open_page/open_pages/click_link/scroll_page tools through Playwright, in read-only mode; it does not type into forms, submit forms or mutate websites. Agent-owned Local HTTP and Interactive browser sessions are closed after extraction or at the end of every Agent run. A dedicated GitHub Actions browser-smoke job now runs against real headless Linux Chromium over CDP and verifies navigation, typing, click, scroll, screenshot, mutation confirmation and session cleanup. Android Chrome/Termux ADB integration remains unverified.
+Playwright's CDP connection supports Chromium-based browsers. It is lower-fidelity than Playwright's native browser protocol. Android Chrome control through ADB is a separate experimental route and has **not** been verified by SLN on a real Android/Termux device. The default SLN HTTP browser remains available without installing Playwright or Chromium. The Browser workspace and AI Agent can both select this backend when it is configured. The Agent resolves both browser engines through the shared `BrowserBackend` protocol in `browser_backends.py`, keeping engine-specific navigation, link, scroll and cleanup behavior behind one SLN-owned contract. The Agent reuses bounded open_page/open_pages/click_link/scroll_page tools through Playwright and may call `fill_field` only after an explicit text-entry request. Password, one-time-code and payment fields are excluded; the Agent never submits forms or changes website data. Agent-owned Local HTTP and Interactive browser sessions are closed after extraction or at the end of every Agent run. A dedicated GitHub Actions browser-smoke job now runs against real headless Linux Chromium over CDP and verifies navigation, typing, click, scroll, screenshot, mutation confirmation and session cleanup. Android Chrome/Termux ADB integration remains unverified.
 
 
 ## Architecture and source audit
