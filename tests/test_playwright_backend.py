@@ -88,6 +88,8 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
         self.assertTrue(backend.is_sensitive_field({"autocomplete": "one-time-code"}))
         self.assertTrue(backend.is_sensitive_field({"autocomplete": "cc-number"}))
         self.assertTrue(backend.is_sensitive_field({"placeholder": "Credit card number"}))
+        self.assertTrue(backend.is_sensitive_field({"name": "cc_number"}))
+        self.assertTrue(backend.is_sensitive_field({"placeholder": "CVV2"}))
         self.assertTrue(backend.is_sensitive_field({"aria_label": "Security code"}))
         self.assertFalse(backend.is_sensitive_field({
             "type": "search", "name": "q", "placeholder": "Search the web"
