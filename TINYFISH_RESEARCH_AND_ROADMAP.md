@@ -22,7 +22,7 @@ TinyFish is a collection of web-access primitives and higher-level agent product
 
 TinyFish also documents supporting infrastructure beyond the named APIs: built-in LLM inference for TinyAgent, residential proxies, anti-bot handling at the infrastructure layer, screenshots/logs/source-URL storage, TinyVault credentials, reusable TinyProfiles, proxy configuration, live browser preview, SDKs and MCP integrations. TinyAgent requests can set an output schema, browser profile, proxy config, step/duration limits, webhook, profile and vault credential scopes. An independent SLN design must address these separately through an optional model provider, safe encrypted secrets, isolated profiles, session lifecycle, proxy policy, observable runs and an inspectable live session; the public cookbook alone does not provide this hosted infrastructure.
 
-The official TinyAgent request body includes `url` and `goal`, with optional `output_schema`, `browser_profile`, `proxy_config`, `agent_config`, `webhook_url`, profile and vault fields. The existing `tinyfish_agent.py` adapter correctly uses the documented `X-API-Key` header and `/v1/automation/run-sse` endpoint with the minimal `url` + `goal` body; it does not expose the broader optional configuration yet.
+The official TinyAgent request body includes `url` and `goal`, with optional `output_schema`, `browser_profile`, `proxy_config`, `agent_config`, `webhook_url`, profile and vault fields. SLN has analyzed this documented contract but intentionally does not call the TinyAgent API or retain a TinyFish adapter.
 
 TinySearch is a `GET` request to `https://api.search.tinyfish.ai?query=...`; TinyFetch is a `POST` to `https://api.fetch.tinyfish.ai` with a `urls` array. Both require the same `X-API-Key` header but are free within Hobby allowances. TinyBrowser session creation returns a CDP WebSocket URL that can be passed to Playwright's `connect_over_cdp`; the hosted browser itself is metered.
 
@@ -90,9 +90,9 @@ Current `main` contains:
 - Basic navigation, extracted-link following and a separate basic HTML form endpoint.
 - Deterministic planning and an optional bounded OpenAI/Gemini tool loop.
 - Multi-source reads, relevance filtering, structured comparison and SQLite run history.
-- An optional TinyFish TinyAgent SSE adapter in `tinyfish_agent.py`.
+- No TinyFish runtime adapter; TinyFish is documented as a research reference only.
 
-The SLN Local HTTP browser does **not** render a graphical page, execute page JavaScript, type into arbitrary controls, scroll a viewport, capture screenshots, or control JavaScript-only widgets. Its form endpoint is not equivalent to a general interactive browser agent. The optional TinyFish adapter delegates execution to TinyFish Cloud and is not SLN's own browser engine.
+The SLN Local HTTP browser does **not** render a graphical page, execute page JavaScript, type into arbitrary controls, scroll a viewport, capture screenshots, or control JavaScript-only widgets. Its form endpoint is not equivalent to a general interactive browser agent. SLN does not delegate execution to TinyFish Cloud; all runtime browser actions must use SLN-owned engines.
 
 The current default dependency set is intentionally small: FastAPI, Uvicorn, Requests, BeautifulSoup and pypdf. The optional OpenAI Agents package is separated into `requirements-agent.txt`.
 
@@ -118,7 +118,7 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ## 6. Implementation order and definition of done
 
 ### Phase 0 — transparency and audit (merged in PR #31)
-- Clearly label TinyFish as an external optional cloud provider, not SLN Local.
+- Do not integrate TinyFish APIs, accounts, SDKs or hosted dependencies; keep product/API analysis in documentation only.
 - Publish this source/license/capability audit.
 - Keep SLN Local selected by default.
 
