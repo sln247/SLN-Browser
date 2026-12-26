@@ -337,6 +337,27 @@ def agent_search_query(task: str) -> str:
     return " ".join(tokens) or task
 
 
+def agent_search_result_is_relevant(query: str, title: str, snippet: str) -> bool:
+    """Require meaningful topic coverage before spending a browser request."""
+    terms = _normalized_query_tokens(query)
+    ignored = {
+        "কয়টি", "কত", "কি", "কী", "কেন", "কিভাবে", "কীভাবে",
+        "এবং", "অথবা", "বল", "বলো", "জানাও", "দাও",
+        "what", "which", "who", "when", "where", "why", "how", "many",
+        "much", "tell", "list", "explain", "the", "is", "a", "an",
+    }
+    terms = {term for term in terms if term not in ignored and len(term) > 1}
+    if not terms:
+        return False
+    title_hits = len(terms & _normalized_query_tokens(title))
+    snippet_hits = len(terms & _normalized_query_tokens(snippet))
+    # For 1–2 topic terms, require a title hit; for longer queries,
+    # require two distinct topic terms across title and snippet.
+    if len(terms) <= 2:
+        return title_hits >= 1
+    return title_hits >= 1 and title_hits + snippet_hits >= 2
+
+
 def agent_relevance_score(query: str, title: str, text: str) -> int:
     """Score topic overlap, giving page titles substantially more weight."""
     terms = _normalized_query_tokens(query)
@@ -547,7 +568,12 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
             ranked_candidates.sort(key=lambda row: (-row[0], row[1]))
             # Never open unrelated fallback results just to fill the page budget.
             # A source must show at least one topic-token match in its title/snippet.
-            positive_candidates = [row for row in ranked_candidates if row[0] > 0]
+            positive_candidates = [
+                row for row in ranked_candidates
+                if agent_search_result_is_relevant(
+                    search_query, row[2].get("title", ""), row[2].get("snippet", "")
+                )
+            ]
             candidates = [row[2] for row in positive_candidates[:20]]
             steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল পাওয়া গেছে; এর মধ্যে {len(positive_candidates)}টি শিরোনাম/সারাংশে বিষয়ের মিল পেয়েছে; সর্বোচ্চ {min(12, max(target_pages * 2, target_pages))}টি উৎস বিবেচনা; লক্ষ্য {target_pages}টি প্রাসঙ্গিক পেজ'})
         except HTTPException as exc:
@@ -583,8 +609,6 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
     def read_candidate(item: dict[str, str]) -> dict[str, Any]:
         original_url = item["url"]
         parts = urlsplit(original_url)
-        if parts.path.lower().endswith(".pdf"):
-            return {"kind": "skipped", "url": original_url, "title": item.get("title", "PDF document"), "reason": "PDF সমর্থন এখনো যুক্ত হয়নি"}
         variants = [original_url]
         if parts.hostname and parts.hostname.endswith(".m.wikipedia.org"):
             desktop_host = parts.hostname.replace(".m.wikipedia.org", ".wikipedia.org")
@@ -652,6 +676,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
                     "url": page.get("url", result["url"]),
                     "source": item.get("source", "Direct URL"),
                     "snippet": result["text"][:1800] or item.get("snippet", ""),
+                    "document_type": page.get("document_type", "html"),
                 })
                 steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
                 if len(findings) >= target_pages:
