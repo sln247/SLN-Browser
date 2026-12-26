@@ -429,7 +429,18 @@ async def scroll_interactive(session_id: str, delta_y: int) -> dict[str, Any]:
     session = _get_session(session_id)
     async with session.lock:
         try:
+            before_scroll = await session.page.evaluate("window.scrollY")
+            await session.page.mouse.move(320, 240)
             await session.page.mouse.wheel(0, delta_y)
+            try:
+                await session.page.wait_for_function(
+                    "(previous) => window.scrollY !== previous",
+                    arg=before_scroll,
+                    timeout=1_000,
+                )
+            except PlaywrightTimeoutError:
+                # Some pages intercept wheel events or are already at a scroll boundary.
+                pass
         except Exception as exc:
             raise HTTPException(400, "পেজ scroll করা যায়নি।") from exc
         session.last_used = time.monotonic()

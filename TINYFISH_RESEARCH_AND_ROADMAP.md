@@ -132,7 +132,7 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ### Phase 2 — real browser execution (implementation in progress)
 - Added an optional Playwright 1.66.1 client that connects to a server-configured Chromium CDP endpoint.
 - Added bounded sessions, per-request public-URL checks, timeouts, text/screenshot limits, localhost-only control routes, and explicit confirmation for likely mutating controls.
-- The Playwright code path has not yet been tested against a live CDP browser. Mocked CI tests are required before merge; real Android/Termux smoke tests remain unverified.
+- Added a dedicated GitHub Actions browser-smoke job that launches headless Linux Chromium with CDP and exercises real navigation, typing, click, scroll, screenshot, mutation confirmation and session cleanup. Android Chrome/Termux ADB integration remains unverified.
 - Investigate Android Chrome via ADB as a separate experimental backend.
 - Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
 - Do not install browser binaries or heavyweight packages in the default Termux requirements.
