@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "0.3.2"
+APP_VERSION = "0.3.3"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -35,7 +35,7 @@ class SearchRequest(BaseModel):
 
 @app.get("/")
 def home() -> FileResponse:
-    return FileResponse("static/index.html")
+    return FileResponse("static/index.html", headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
 
 
 @app.get("/api/health")
@@ -135,10 +135,42 @@ def search_bing_rss(query: str, limit: int) -> list[dict[str, str]]:
     return results
 
 
+
+def is_news_query(query: str) -> bool:
+    q = query.lower()
+    return any(term in q for term in (
+        "আজকের খবর", "সর্বশেষ খবর", "সাম্প্রতিক খবর", "আজকের সংবাদ",
+        "সর্বশেষ সংবাদ", "খবর", "সংবাদ", "latest news", "breaking news",
+        "today news", "current news",
+    ))
+
+
+def search_google_news_rss(query: str, limit: int) -> list[dict[str, str]]:
+    """Fetch matching headlines from Google News public RSS."""
+    response = requests.get(
+        "https://news.google.com/rss/search",
+        params={"q": query, "hl": "bn", "gl": "BD", "ceid": "BD:bn"},
+        headers={"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/xml"},
+        timeout=12,
+    )
+    response.raise_for_status()
+    root = ET.fromstring(response.content)
+    results: list[dict[str, str]] = []
+    for item in root.findall(".//item"):
+        title = (item.findtext("title") or "").strip()
+        url = (item.findtext("link") or "").strip()
+        snippet = BeautifulSoup(item.findtext("description") or "", "html.parser").get_text(" ", strip=True)
+        if title and url.startswith(("http://", "https://")):
+            results.append({"title": title, "url": url, "snippet": snippet, "source": "Google News RSS"})
+        if len(results) >= limit:
+            break
+    return results
+
+
 def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
     """Last-resort topic search using Wikimedia's public MediaWiki API."""
     headers = {
-        "User-Agent": "SLNBrowser/0.3.2 (personal learning project)",
+        "User-Agent": "SLNBrowser/0.3.3 (personal learning project)",
         "Accept-Language": "bn,en;q=0.8",
     }
     last_error: Exception | None = None
@@ -265,12 +297,15 @@ def search(payload: SearchRequest) -> dict[str, Any]:
     provider_errors: list[str] = []
     groups: list[list[dict[str, str]]] = []
 
-    # Run the two web-search sources concurrently to reduce waiting time.
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    # Add a dedicated recent-news feed for explicit news queries.
+    news_mode = is_news_query(query)
+    with ThreadPoolExecutor(max_workers=3 if news_mode else 2) as executor:
         futures = {
             executor.submit(search_duckduckgo, query, payload.limit): "DuckDuckGo",
             executor.submit(search_bing_rss, query, payload.limit): "Bing RSS",
         }
+        if news_mode:
+            futures[executor.submit(search_google_news_rss, query, payload.limit)] = "Google News RSS"
         for future in as_completed(futures):
             source_name = futures[future]
             try:
@@ -306,6 +341,7 @@ def search(payload: SearchRequest) -> dict[str, Any]:
     return {
         "query": query,
         "total_results": len(results),
+        "search_mode": "news" if news_mode else "web",
         "provider": provider,
         "summary": make_summary(results),
         "results": results,
