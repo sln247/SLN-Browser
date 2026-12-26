@@ -67,7 +67,7 @@ New endpoints:
 
 **Important limitations:** this is an HTTP/HTML engine, not a full graphical browser. It does not execute page JavaScript, render pixels, scroll a viewport, or interact with JavaScript-only controls. The first bounded Agent runner can execute a limited read-only sequence: search (when no URL is supplied), open up to three public HTML pages, extract text, and return source URLs plus step status. It is rule-based, not LLM-driven; it does not execute JavaScript, log in, submit forms, or perform actions that modify websites. Private/local network destinations are blocked. Browser sessions are in-memory and are lost when the server restarts.
 
-TinyFish is not used and no TinyFish account/API key is required.
+The SLN Local engine does not use TinyFish and does not require a TinyFish account/API key. A separate optional TinyFish Cloud adapter is documented below; it delegates browser execution to TinyFish and may consume wallet credit.
 
 
 ## Persistent Agent run history
