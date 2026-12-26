@@ -76,6 +76,25 @@ class AgentRouteTests(unittest.TestCase):
                 server._execute_agent_background("run-456", payload, cancel_event)
         finish.assert_called_once_with("run-456", "failed", {"error": "unavailable"})
 
+    def test_remote_interactive_agent_start_is_rejected_before_queueing(self):
+        from fastapi import BackgroundTasks, HTTPException
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        payload = server.AgentPlanRequest(
+            task="https://example.com",
+            browser_engine="playwright_cdp",
+        )
+        request = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.8"),
+            headers={},
+        )
+        with patch("server.create_run") as create:
+            with self.assertRaises(HTTPException) as caught:
+                server.agent_start(payload, request, BackgroundTasks())
+        self.assertEqual(caught.exception.status_code, 403)
+        create.assert_not_called()
+
     def test_agent_cancel_endpoint_is_registered(self):
         routes = [
             route for route in server.app.routes
