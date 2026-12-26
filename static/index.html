@@ -65,9 +65,108 @@
     .workspace-output{display:grid;gap:10px}
     .workspace-source{display:block;margin:6px 0;color:#8be8ca;overflow-wrap:anywhere;font-size:12px}
 
+
+    /* SLN Workspace UI refresh — TinyFish-inspired information architecture */
+    :root{color-scheme:dark;--bg:#0a101b;--panel:#111b2a;--panel-2:#162337;--muted:#91a2b8;--line:#26364a;--accent:#55d6ae;--text:#edf4fb;--radius:16px}
+    body{background:radial-gradient(ellipse at 52% -18%,#1b3048 0,transparent 42%),var(--bg);color:var(--text)}
+    main{width:min(1540px,100%);margin:0 auto;padding:24px 30px 44px 274px}
+    .topbar{height:58px;margin:0 0 28px;padding:0 0 16px;border-bottom:1px solid var(--line)}
+    .brand-mini{font-size:19px;letter-spacing:-.3px}
+    .brand-mini .logo{box-shadow:none;background:linear-gradient(145deg,#61e0b7,#28a987);color:#06271e}
+    #menuOpen{display:none}
+    .workspace-sidebar{position:fixed;z-index:10;inset:0 auto 0 0;width:244px;padding:22px 15px;background:#0d1725;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:22px}
+    .side-brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px;border-bottom:1px solid var(--line);font-weight:800;font-size:18px}
+    .side-brand .logo{width:36px;height:36px;border-radius:11px;font-size:18px;box-shadow:none}
+    .side-label{padding:0 10px;color:#72859e;font-size:10px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase}
+    .side-nav{display:grid;gap:5px}
+    .side-nav button{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:1px solid transparent;border-radius:10px;background:transparent;color:#aebed0;text-align:left;font:500 14px system-ui;cursor:pointer}
+    .side-nav button:hover,.side-nav button.active{background:#17283a;border-color:#2b4056;color:#f4fbff}
+    .side-nav button.active{box-shadow:inset 2px 0 var(--accent);color:#7ce2c2}
+    .side-nav .nav-icon{width:20px;text-align:center;font-size:17px;color:#78dabb}
+    .side-foot{margin-top:auto;padding:13px 10px;border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:11px;line-height:1.6}
+    .home-hero{position:relative;overflow:hidden;margin:0 0 30px;padding:clamp(24px,4vw,42px);border:1px solid #29435a;border-radius:22px;background:linear-gradient(115deg,#142b40 0%,#122237 58%,#102b2b 100%);box-shadow:0 20px 60px #0002}
+    .home-hero:after{content:"";position:absolute;width:250px;height:250px;right:-80px;top:-120px;border-radius:50%;background:#4bd6aa12;pointer-events:none}
+    .home-hero h1{font-size:clamp(28px,4vw,42px);letter-spacing:-1px;margin:0 0 10px}
+    .home-hero p{max-width:620px;line-height:1.7;color:#b1c2d4}
+    .home-hero button,.workspace-form button,#agentRunButton,#searchButton,#browserOpen{min-height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--accent);color:#06271e;font-weight:800}
+    .section-title{display:flex;align-items:end;justify-content:space-between;gap:12px;margin:30px 2px 12px}
+    .section-title h2{margin:0;font-size:19px}
+    .section-title p{margin:0;color:var(--muted);font-size:12px}
+    .feature-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:14px 0}
+    .feature-card{min-height:142px;padding:18px;border-radius:15px;background:linear-gradient(160deg,#142236,#101a29);border-color:#26394e;transition:transform .16s,border-color .16s,background .16s}
+    .feature-card:hover{transform:translateY(-2px);border-color:#4c9e87;background:#17283a}
+    .feature-card .feature-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#1b3b3a;color:#79e2bf;font-size:20px}
+    .feature-card strong{font-size:15px}
+    .feature-card small{font-size:12px;line-height:1.5;color:#9bacc0}
+    .page-view{margin-top:0;max-width:1120px}
+    .page-head{margin:0 0 22px;padding:0 0 16px;border-bottom:1px solid var(--line)}
+    .page-head h2{font-size:24px;letter-spacing:-.4px}
+    .back-btn{display:none}
+    .coming,.result,#agentPanel,.workspace-form,.workspace-output,.workspace-status,#agentRunSteps,#agentRunFindings{border-radius:15px}
+    .coming{padding:22px;background:linear-gradient(145deg,#142236,#101a29);border-color:#293d52}
+    .coming p{color:#aebed0;line-height:1.7}
+    .workspace-form,#agentTaskForm{display:grid;gap:12px;padding:18px;margin:14px 0 18px;border:1px solid var(--line);border-radius:15px;background:#101a28;box-shadow:0 12px 30px #0002}
+    .workspace-form textarea,#agentTaskForm textarea{min-height:104px;padding:14px 15px;border:1px solid #30445a;border-radius:11px;background:#0b1421;color:#edf4fb;line-height:1.6;outline:none}
+    .workspace-form textarea:focus,#agentTaskForm textarea:focus,input:focus{border-color:#55d6ae;box-shadow:0 0 0 3px #55d6ae1a}
+    .workspace-form button,#agentRunButton{justify-self:start}
+    form#searchForm{padding:7px;border-radius:13px;background:#111c2b;border-color:#30445a;box-shadow:none}
+    #searchForm input{min-height:42px}
+    #status,.workspace-status{padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:#101a28}
+    .result{padding:17px 18px;margin:10px 0;background:#111d2c;border-color:#293c50}
+    .result:hover{border-color:#4c9e87}
+    .result strong{color:#86e4c5}
+    .result p{line-height:1.7}
+    #agentPanel{margin-top:0!important;padding:22px!important;background:#111d2c!important;border-color:#293c50!important}
+    #browserText{padding:15px;border:1px solid var(--line);border-radius:12px;background:#0b1421}
+    .drawer{background:#0d1725}
+    footer{padding-top:20px;border-top:1px solid var(--line);color:#71849a}
+    @media(max-width:1050px){main{padding-left:260px}.feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:700px){
+      main{padding:16px 15px 30px}
+      .workspace-sidebar{display:none}
+      #menuOpen{display:block}
+      .topbar{margin-bottom:20px}
+      .feature-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+      .feature-card{min-height:124px;padding:13px}
+      .home-hero{padding:23px;margin-bottom:22px}
+      .home-hero h1{font-size:29px}
+      .page-head{margin-bottom:16px}
+      .page-head h2{font-size:21px}
+      .back-btn{display:inline-block}
+      .workspace-form,#agentTaskForm{padding:13px}
+      .section-title{align-items:start;flex-direction:column}
+    }
+    @media(max-width:360px){.feature-grid{grid-template-columns:1fr}}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
+
 </style>
 </head>
 <body>
+  
+    <aside class="workspace-sidebar" aria-label="SLN Browser navigation">
+      <div class="side-brand"><div class="logo" aria-hidden="true">S</div><span>SLN Browser</span></div>
+      <div>
+        <div class="side-label">Workspace</div>
+        <nav class="side-nav">
+          <button type="button" data-page="home" class="active"><span class="nav-icon">⌂</span>Overview</button>
+          <button type="button" data-page="agent"><span class="nav-icon">✦</span>AI Agent</button>
+          <button type="button" data-page="browser"><span class="nav-icon">◎</span>Browser</button>
+          <button type="button" data-page="search"><span class="nav-icon">⌕</span>Web Search</button>
+        </nav>
+      </div>
+      <div>
+        <div class="side-label">Intelligence</div>
+        <nav class="side-nav">
+          <button type="button" data-page="research"><span class="nav-icon">⌘</span>Research</button>
+          <button type="button" data-page="extract"><span class="nav-icon">▤</span>Data Extractor</button>
+          <button type="button" data-page="compare"><span class="nav-icon">⇄</span>Compare</button>
+          <button type="button" data-page="monitor"><span class="nav-icon">◷</span>Monitor</button>
+          <button type="button" data-page="dataset"><span class="nav-icon">▦</span>Dataset Builder</button>
+        </nav>
+      </div>
+      <div class="side-foot"><strong>SLN Agent</strong><br>Hybrid planning · Read-only web tools<br><span>Mobile-first workspace</span></div>
+    </aside>
+
   <main>
     <div class="topbar">
       <div class="brand-mini"><div class="logo" aria-hidden="true">S</div><span>SLN Browser</span></div>
@@ -80,7 +179,7 @@
         <p class="sub">সার্চ করুন, ওয়েব ব্রাউজ করুন, গবেষণা ও তথ্য সংগ্রহ করুন।</p>
         <button type="button" onclick="openPage('search')">ওয়েবে সার্চ করুন →</button>
       </div>
-      <h2 style="font-size:19px;margin:22px 2px 8px">Explore SLN Browser</h2>
+      <div class="section-title"><h2>আপনার Workspace</h2><p>এক জায়গা থেকে সব ওয়েব টুল ব্যবহার করুন</p></div>
       <div class="feature-grid">
         <button class="feature-card" data-page="agent"><span class="feature-icon">✦</span><strong>AI Agent</strong><small>কাজ দিন, ধাপে ধাপে সম্পন্ন করুন</small></button>
         <button class="feature-card" data-page="search"><span class="feature-icon">⌕</span><strong>Web Search</strong><small>ওয়েবে তথ্য খুঁজুন</small></button>
@@ -132,7 +231,7 @@
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
-      <p style="font-size:12px;color:var(--muted);line-height:1.6">কাজের সীমা: সাধারণ প্রশ্নে সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি; নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করবে। সরাসরি URL দিলে সেই পেজটিই পড়বে। এটি এখনো নিয়মভিত্তিক Agent; JavaScript চালায় না, লগইন বা পরিবর্তনকারী কাজ করে না।</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">কাজের সীমা: সাধারণ প্রশ্নে সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি; নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করবে। সরাসরি URL দিলে সেই পেজটিই পড়বে। API key থাকলে Hybrid AI Planner কাজের পরবর্তী ধাপ নির্বাচন করে; নিরাপত্তা ও সীমা Rule-Based Controller নিয়ন্ত্রণ করে। বর্তমান Agent JavaScript চালায় না, লগইন বা ওয়েবসাইট পরিবর্তন করে না।</p>
     </section>
 
     <section id="researchPage" class="page-view">
@@ -361,6 +460,7 @@
         const targetPage = document.getElementById(name + "Page");
         if (targetPage) targetPage.classList.add("active");
       }
+      document.querySelectorAll(".side-nav [data-page]").forEach(el => el.classList.toggle("active", el.dataset.page === name));
       document.getElementById("drawerBackdrop").classList.remove("open");
       window.scrollTo({top:0,behavior:"smooth"});
     }
