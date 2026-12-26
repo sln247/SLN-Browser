@@ -54,11 +54,15 @@ class AgentRouteTests(unittest.TestCase):
         import threading
         result = {"status": "completed", "steps": [], "findings": []}
         cancel_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS["run-123"] = cancel_event
         with patch("server._agent_run_execute", return_value=result) as execute:
             with patch("server.finish_run") as finish:
                 server._execute_agent_background("run-123", payload, cancel_event)
         execute.assert_called_once_with(payload, run_id="run-123", cancel_event=cancel_event)
         finish.assert_called_once_with("run-123", "completed", result)
+        with server._AGENT_CANCEL_LOCK:
+            self.assertNotIn("run-123", server._AGENT_CANCEL_EVENTS)
 
     def test_background_worker_records_safe_failure(self):
         from fastapi import HTTPException
