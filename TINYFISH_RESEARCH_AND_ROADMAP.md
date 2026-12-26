@@ -125,7 +125,7 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ### Phase 1 — browser backend contract (in progress)
 - Added `GET /api/browser/capabilities` and an optional Playwright/CDP backend behind a separate dependency file.
 - Added Browser-workspace controls for navigation, link following, field fill, click, scroll and screenshots when the backend is configured.
-- The Agent now routes its existing bounded `open_page`, `open_pages` and `click_link` tools through the selected HTTP or Playwright backend.
+- The Agent now routes its bounded `open_page`, `open_pages`, `click_link` and optional `scroll_page` tools through the selected HTTP or Playwright backend; scroll is advertised only when the interactive backend is configured.
 - The Agent's Playwright path is read-only; per-page sessions are closed after extraction and all remaining sessions are closed in a final cleanup path.
 - A formal common backend Protocol and broader backend contract tests remain outstanding.
 
