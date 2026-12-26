@@ -172,7 +172,7 @@ def is_mutating_control(metadata: dict[str, Any]) -> bool:
     return bool(DANGEROUS_ACTION_WORDS.search(label))
 
 
-async def is_sensitive_field(metadata: dict[str, Any]) -> bool:
+def is_sensitive_field(metadata: dict[str, Any]) -> bool:
     """Identify authentication, one-time-code and payment fields before typing."""
     field_type = str(metadata.get("type", "")).strip().lower()
     autocomplete = str(metadata.get("autocomplete", "")).strip().lower()
