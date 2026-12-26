@@ -537,6 +537,15 @@ def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
     return build_agent_plan(payload.task)
 
 
+def agent_needs_source_recovery(candidates: list[dict[str, str]], target_pages: int) -> bool:
+    """Retry search when primary results cover fewer than four useful domains."""
+    hosts = {
+        (urlsplit(item.get("url", "")).hostname or "").lower().removeprefix("www.")
+        for item in candidates if item.get("url")
+    }
+    return len(hosts) < min(target_pages, 4)
+
+
 def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
     """Run a bounded, read-only task using SLN search and its HTML browser."""
     task = payload.task.strip()
@@ -585,7 +594,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
             (urlsplit(item.get("url", "")).hostname or "").lower().removeprefix("www.")
             for item in candidates if item.get("url")
         }
-        if len(primary_hosts) < min(target_pages, 4):
+        if agent_needs_source_recovery(candidates, target_pages):
             recovery_queries = [
                 f'"{search_query}" definition',
                 f'"{search_query}" methodology',
