@@ -1,0 +1,143 @@
+# TinyFish Research and SLN Browser Engineering Roadmap
+
+**Audit date:** 2026-12-27  
+**Repository baseline:** `main` at `9e5fa3d75dc9b011ae968c2e66ade3eb533b144db927f78218a96481ea92c33d`
+
+This document separates publicly documented TinyFish behavior, open-source reference code, and SLN's independently implemented capabilities. It is not a claim that SLN has already reached feature parity.
+
+## 1. What TinyFish actually provides
+
+TinyFish is a collection of web-access primitives and higher-level agent products, not one open-source browser package.
+
+| TinyFish product | Publicly documented responsibility | Public API surface |
+|---|---|---|
+| TinySearch | Ranked web search results with URLs and snippets | `GET https://api.search.tinyfish.ai` |
+| TinyFetch | Fetch a URL and return cleaned Markdown, HTML or JSON, including rendered pages | `POST https://api.fetch.tinyfish.ai` |
+| TinyBrowser | Managed Chromium session controlled by Playwright, Puppeteer or CDP | `POST https://api.browser.tinyfish.ai`, then CDP |
+| TinyAgent | Natural-language goal execution with browser navigation and actions | `POST https://agent.tinyfish.ai/v1/automation/run`, `run-async`, `run-sse`, `run-batch` |
+| TinyResearch | Multi-source research and cited reports | `POST https://agent.tinyfish.ai/v1/automation/run-research` |
+| TinyMonitor | Scheduled checks for changes | Product API documented by TinyFish |
+| TinySet | Structured datasets collected from the live web | Product API documented by TinyFish |
+
+Official references:
+- Product/API map: https://docs.tinyfish.ai/
+- TinyAgent API reference: https://docs.tinyfish.ai/tinyagent/api/agent
+- TinyBrowser: https://docs.tinyfish.ai/tinybrowser/index
+- Pricing: https://www.tinyfish.ai/pricing
+
+### Current pricing distinction (checked 2026-12-27)
+
+- TinySearch: Hobby allowance is free (500 requests/hour, 30 requests/minute).
+- TinyFetch: Hobby allowance is free (1,000 URLs/day, 150 URLs/minute).
+- TinyAgent: $0.016 per agent step.
+- TinyBrowser: $0.002 per browser minute.
+- TinyResearch: $2 per Deep report; $3 per Max report.
+- TinyMonitor: $0.005 per check.
+- TinySet: $0.10 per row.
+
+TinySearch and TinyFetch still require account/API authentication and have usage limits. TinyAgent, TinyBrowser and the higher-level products draw from the TinyFish wallet. SLN must never present a TinyFish Cloud selection as an included, free, locally implemented engine.
+
+## 2. Public source code versus private service
+
+The public repository `tinyfish-io/tinyfish-cookbook` is MIT licensed. It contains examples, recipes, integrations and workflow patterns. It is **not** the source code for TinyFish's hosted browser fleet, proprietary agent runtime, anti-bot infrastructure, proxies, profiles or wallet/billing platform.
+
+Reference repository: https://github.com/tinyfish-io/tinyfish-cookbook  
+License: https://github.com/tinyfish-io/tinyfish-cookbook/blob/main/LICENSE
+
+Use the cookbook to study public examples and architecture patterns. If any substantial code is copied, preserve its MIT copyright and license notice. Prefer independent implementations of general patterns such as search/fetch separation, parallel source gathering, deduplication, progress events, structured outputs and typed failures. Do not imply access to TinyFish's private implementation.
+
+## 3. Open-source component audit
+
+The user's shared research starting point was https://github.com/topics/ai-agents. The repositories below were reviewed as relevant candidates; a topic page is a discovery index, not a license grant for every project.
+
+| Project | License reported by GitHub | What it contributes | SLN decision |
+|---|---|---|---|
+| [browser-use](https://github.com/browser-use/browser-use) | MIT | Python browser agent; drives a real browser through CDP/browser harness | Strong optional browser-agent reference. Pin and isolate it; its dependency stack is too heavy to make mandatory for Termux. |
+| [Playwright](https://github.com/microsoft/playwright) | Apache-2.0 | Real browser automation: navigation, locators, click, type, scroll, screenshots and browser contexts | Preferred automation protocol/backend target. Android automation is experimental and requires ADB plus supported Chrome; do not claim Termux support until tested. |
+| [Crawl4AI](https://github.com/unclecode/crawl4ai) | Apache-2.0 | Browser-backed crawling and clean/structured extraction | Optional extraction backend only; installing and managing Chromium is not suitable as a default lightweight Termux dependency. |
+| [Trafilatura](https://github.com/adbar/trafilatura) | Apache-2.0 | Main-content and metadata extraction from web pages | Candidate lightweight extraction enhancement after dependency and performance tests. |
+| [smolagents](https://github.com/huggingface/smolagents) | Apache-2.0 | Model/tool-agnostic agent loop | Useful design reference or optional runtime; SLN can keep its bounded native tool loop to avoid unnecessary framework weight. |
+| [LangGraph](https://github.com/langchain-ai/langgraph) | MIT | Stateful, long-running workflow orchestration | Useful reference for resumable state and workflows; not a browser engine and not required for the first implementation. |
+| [Agno](https://github.com/agno-agi/agno) | Apache-2.0 | Agent platform and orchestration | Reference only until a concrete feature justifies its dependency footprint. |
+| [Firecrawl](https://github.com/firecrawl/firecrawl) | AGPL-3.0 | Self-hosted web search/crawl/extract infrastructure | Do not copy or embed casually. AGPL obligations and the larger deployment stack require a separate legal/technical decision. |
+| [SearXNG](https://github.com/searxng/searxng) | AGPL-3.0 | Self-hosted metasearch aggregation | Optional external search service; not a library to bundle into SLN without reviewing AGPL obligations. |
+| [AutoGPT](https://github.com/Significant-Gravitas/AutoGPT) | GitHub API reports `NOASSERTION` | Broad agent platform/workflows | No code adoption until the exact applicable license for the selected component is manually verified. |
+
+The license labels above are repository-level metadata, not legal advice. Before copying code, inspect the exact file, package license, transitive dependencies, notices and version. A repository's license does not automatically cover external services or dependencies.
+
+### Android / Termux browser constraint
+
+Playwright documents experimental Android automation through ADB, with Chrome 105+ and a Chrome flag enabled. This is a possible path to controlling Android Chrome, but it is not the same as installing a normal desktop Chromium browser inside Termux. It must be proven on the actual target device before being offered as a supported engine.
+
+Reference: https://playwright.dev/docs/api/class-android
+
+## 4. SLN Browser current audited baseline
+
+Current `main` contains:
+- FastAPI server and mobile-first HTML UI.
+- Public search adapters using DuckDuckGo HTML, Bing RSS, Google News RSS and Wikipedia.
+- A lightweight `requests` + BeautifulSoup HTTP browser.
+- HTML, PDF and DOCX extraction.
+- Basic navigation, extracted-link following and a separate basic HTML form endpoint.
+- Deterministic planning and an optional bounded OpenAI/Gemini tool loop.
+- Multi-source reads, relevance filtering, structured comparison and SQLite run history.
+- An optional TinyFish TinyAgent SSE adapter in `tinyfish_agent.py`.
+
+The SLN Local HTTP browser does **not** render a graphical page, execute page JavaScript, type into arbitrary controls, scroll a viewport, capture screenshots, or control JavaScript-only widgets. Its form endpoint is not equivalent to a general interactive browser agent. The optional TinyFish adapter delegates execution to TinyFish Cloud and is not SLN's own browser engine.
+
+The current default dependency set is intentionally small: FastAPI, Uvicorn, Requests, BeautifulSoup and pypdf. The optional OpenAI Agents package is separated into `requirements-agent.txt`.
+
+The latest main commit's GitHub Actions test workflow completed successfully (run #146). This verifies CI tests only; it does not verify a live provider call, Android/Termux runtime, or real browser interaction.
+
+## 5. Target SLN architecture
+
+Build SLN as an independent, capability-driven system:
+
+1. **Task interface and intent parser** — understand Bangla/English goals and expected outputs.
+2. **Planner and policy gate** — create bounded plans, classify read-only versus mutating actions, require explicit confirmation for mutations.
+3. **Workflow runtime** — execute, retry, checkpoint, cancel and resume tasks; stream truthful progress.
+4. **Tool registry** — typed tools with declared capabilities and input/output schemas.
+5. **Search adapters** — existing public providers plus optional self-hosted search services.
+6. **Fetch/extraction adapters** — lightweight HTTP reader first; optional Trafilatura/Crawl4AI adapters after testing.
+7. **Browser backend interface** — keep the HTTP reader as a low-resource fallback; add a Playwright/CDP backend and investigate the experimental Android/ADB bridge. Remote browser providers must remain optional.
+8. **Evidence and result layer** — deduplicate sources, retain exact URLs and quotes, validate structured extraction, cite every supported claim.
+9. **Product workflows** — Research, Extract, Compare, Monitor and Dataset Builder on the shared runtime.
+10. **History and security** — persistent run state, audit trail, session ownership/expiry, SSRF and DNS-rebinding protection, secret redaction and explicit action confirmation.
+
+Core local operation must not depend on TinyFish, a paid cloud browser or a paid LLM. LLM providers can be optional adapters; when none is configured, the UI must accurately identify deterministic mode and its limits. Never expose API keys to frontend code or logs.
+
+## 6. Implementation order and definition of done
+
+### Phase 0 — transparency and audit
+- Clearly label TinyFish as an external optional cloud provider, not SLN Local.
+- Publish this source/license/capability audit.
+- Keep SLN Local selected by default.
+
+### Phase 1 — browser backend contract
+- Define a common interface for navigate, click, type, scroll, screenshot, extract, form interaction and close.
+- Return capability metadata from each backend; the UI must hide/disable unsupported actions.
+- Add contract tests against mocked backends and the existing HTTP backend.
+
+### Phase 2 — real browser execution
+- Implement a Playwright/CDP backend behind an optional dependency boundary.
+- Investigate Android Chrome via ADB as a separate experimental backend.
+- Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
+- Do not install browser binaries or heavyweight packages in the default Termux requirements.
+
+### Phase 3 — autonomous task execution
+- Connect the planner to the capability registry and browser tools.
+- Add bounded observe -> decide -> act -> verify loops, progress events, retries and resumable checkpoints.
+- Add confirmation gates before form submission or any action that changes a website.
+- Verify source-backed extraction and comparisons with deterministic fixtures.
+
+### Phase 4 — TinyFish-like workflows
+- Implement research reports, monitoring schedules and structured dataset jobs using SLN-owned search/fetch/browser tools.
+- Add exports, history, source provenance and per-task resource limits.
+
+### Phase 5 — security and release
+- Harden DNS rebinding/SSRF protections and redirect handling.
+- Add session ownership, expiry, rate limits, secret redaction and audit logs.
+- Run the full CI matrix and separate real-device/browser smoke tests.
+- Release only capabilities that passed their stated acceptance tests.
+
+**Definition of done:** a feature is not complete because a dropdown or endpoint exists. It is complete only when the selected backend really performs the action, reports its capability, handles failures safely, has regression tests, and the UI does not advertise unsupported behavior.
