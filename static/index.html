@@ -245,7 +245,7 @@
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
-      <p style="font-size:12px;color:var(--muted);line-height:1.6">কাজের সীমা: সাধারণ প্রশ্নে সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি; নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করবে। সরাসরি URL দিলে সেই পেজটিই পড়বে। API key থাকলে Hybrid AI Planner কাজের পরবর্তী ধাপ নির্বাচন করে; নিরাপত্তা ও সীমা Rule-Based Controller নিয়ন্ত্রণ করে। বর্তমান Agent JavaScript চালায় না, লগইন বা ওয়েবসাইট পরিবর্তন করে না।</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি এবং নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করে; এটি JavaScript চালায় না। TinyFish Cloud নির্বাচন করলে JavaScript-নির্ভর সাইটে বাস্তব browser action ও লাইভ অগ্রগতি পাওয়া যায়; এর জন্য সার্ভারে API key এবং TinyFish account-এ credit প্রয়োজন।</p>
     </section>
 
     <section id="researchPage" class="page-view">
@@ -507,22 +507,61 @@
       runSteps.replaceChildren();
       runFindings.replaceChildren();
       try {
-        const response = await fetch(useTinyFish ? "/api/agent/tinyfish/run" : "/api/agent/run", {
+        const response = await fetch(useTinyFish ? "/api/agent/tinyfish/stream" : "/api/agent/run", {
           method:"POST", headers:{"Content-Type":"application/json"},
           body:JSON.stringify(useTinyFish ? {url:targetUrl,goal:task} : {task})
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "Agent task failed");
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(errorData.detail || "Agent task failed");
+        }
         if (useTinyFish) {
-          runStatus.textContent = "TinyFish অবস্থা: " + data.status + (data.run_id ? " · Run: " + data.run_id : "");
+          if (!response.body) throw new Error("এই ব্রাউজারে live stream সমর্থিত নয়।");
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let terminalEvent = null;
+          let streamError = "";
           const stepHeading = document.createElement("h3");
-          stepHeading.textContent = "Cloud browser-এর অগ্রগতি";
+          stepHeading.textContent = "লাইভ Cloud browser অগ্রগতি";
           runSteps.append(stepHeading);
-          for (const event of data.events || []) {
+
+          const showEvent = frame => {
+            const dataLines = frame.split(/\r?\n/).filter(line => line.startsWith("data:"));
+            if (!dataLines.length) return;
+            const eventData = dataLines.map(line => line.slice(5).trimStart()).join("\n");
+            const cloudEvent = JSON.parse(eventData);
+            if (cloudEvent.type === "ERROR") {
+              streamError = cloudEvent.message || "TinyFish automation ব্যর্থ হয়েছে।";
+              runStatus.textContent = "সমস্যা: " + streamError;
+              return;
+            }
+            if (cloudEvent.type === "COMPLETE") {
+              terminalEvent = cloudEvent;
+              runStatus.textContent = "TinyFish অবস্থা: " + (cloudEvent.status || "সম্পন্ন") + (cloudEvent.run_id ? " · Run: " + cloudEvent.run_id : "");
+              return;
+            }
             const line = document.createElement("p");
-            line.textContent = (event.status || event.type) + (event.message ? " — " + event.message : "");
+            line.textContent = (cloudEvent.type || "UPDATE") + (cloudEvent.purpose ? " — " + cloudEvent.purpose : cloudEvent.message ? " — " + cloudEvent.message : "");
             line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
             runSteps.append(line);
+            runStatus.textContent = "TinyFish Cloud browser কাজ করছে…";
+          };
+
+          while (true) {
+            const chunk = await reader.read();
+            buffer += decoder.decode(chunk.value || new Uint8Array(), {stream:!chunk.done});
+            const frames = buffer.split(/\r?\n\r?\n/);
+            buffer = frames.pop() || "";
+            for (const frame of frames) showEvent(frame);
+            if (chunk.done) break;
+          }
+          if (buffer.trim()) showEvent(buffer);
+          if (streamError) throw new Error(streamError);
+          if (!terminalEvent) throw new Error("TinyFish stream চূড়ান্ত ফলাফল ছাড়াই শেষ হয়েছে।");
+          if (terminalEvent.status !== "COMPLETED") {
+            const detail = terminalEvent.error && (terminalEvent.error.message || terminalEvent.error.code);
+            throw new Error(detail || "TinyFish automation " + String(terminalEvent.status || "ব্যর্থ") + " হয়েছে।");
           }
           const resultPanel = document.createElement("article");
           resultPanel.className = "result";
@@ -530,11 +569,12 @@
           resultTitle.textContent = "TinyFish-এর ফলাফল";
           const resultBody = document.createElement("pre");
           resultBody.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;color:#d1dae7;font:13px/1.6 inherit";
-          resultBody.textContent = typeof data.result === "string" ? data.result : JSON.stringify(data.result ?? {}, null, 2);
+          resultBody.textContent = typeof terminalEvent.result === "string" ? terminalEvent.result : JSON.stringify(terminalEvent.result ?? {}, null, 2);
           resultPanel.append(resultTitle, resultBody);
           runFindings.append(resultPanel);
           return;
         }
+        const data = await response.json();
         runStatus.textContent = "অবস্থা: " + data.status + " · " + data.planner;
         const stepHeading = document.createElement("h3");
         stepHeading.textContent = "কাজের ধাপ";
