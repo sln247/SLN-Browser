@@ -96,7 +96,7 @@ def run_hybrid_agent(
         return None
 
     input_items: list[Any] = (
-        [{"type": "user_input", "content": [{"type": "text", "text": clean_task}]}]
+        [{"role": "user", "parts": [{"text": clean_task}]}]
         if provider == "gemini"
         else [{"role": "user", "content": clean_task}]
     )
@@ -331,15 +331,17 @@ def run_hybrid_agent(
                     "output": json.dumps(result, ensure_ascii=False),
                 })
             else:
-                function_result = {
-                    "type": "function_result",
+                function_response = {
                     "name": str(call.get("name", "")),
-                    "result": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
+                    "response": result,
                 }
                 call_id = str(call.get("call_id", ""))
                 if call_id:
-                    function_result["call_id"] = call_id
-                input_items.append(function_result)
+                    function_response["id"] = call_id
+                input_items.append({
+                    "role": "function",
+                    "parts": [{"functionResponse": function_response}],
+                })
         if tool_calls >= MAX_TOOL_CALLS:
             # Give the model one final opportunity to summarize the bounded evidence.
             continue
