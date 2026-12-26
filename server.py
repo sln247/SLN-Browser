@@ -1042,7 +1042,9 @@ def _agent_run_execute_inner(
             progress_callback(list(steps))
             return {"approved": False, "reason": "User rejected or approval timed out."}
         check_cancelled()
-        page = browser_backend.submit_form(session_id, selector, confirmed=True)
+        page = browser_backend.submit_form(
+            session_id, selector, confirmed=True, expected_details=details
+        )
         steps.append({
             "action": "form_submitted",
             "status": "completed",
