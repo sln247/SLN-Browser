@@ -1,0 +1,88 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+import server
+
+
+class AgentBrowserEngineRoutingTests(unittest.TestCase):
+    def test_agent_request_defaults_to_local_http(self):
+        payload = server.AgentPlanRequest(task="একটি ওয়েবসাইট পড়ো")
+        self.assertEqual(payload.browser_engine, "local")
+
+    def test_agent_request_accepts_interactive_engine(self):
+        payload = server.AgentPlanRequest(
+            task="https://example.com খুলে পড়ো",
+            browser_engine="playwright_cdp",
+        )
+        self.assertEqual(payload.browser_engine, "playwright_cdp")
+
+    def test_interactive_agent_rejects_unconfigured_backend(self):
+        payload = server.AgentPlanRequest(
+            task="https://example.com খুলে পড়ো",
+            browser_engine="playwright_cdp",
+        )
+        with patch("server.interactive_browser_status", return_value={
+            "available": False,
+            "reason": "SLN_BROWSER_CDP_ENDPOINT is not configured",
+        }):
+            with self.assertRaises(HTTPException) as caught:
+                server._agent_run_execute(payload)
+        self.assertEqual(caught.exception.status_code, 503)
+
+    def test_rule_agent_uses_interactive_backend_and_closes_each_page(self):
+        import os
+
+        payload = server.AgentPlanRequest(
+            task="https://example.com",
+            browser_engine="playwright_cdp",
+        )
+        page = {
+            "session_id": "a" * 32,
+            "engine": "playwright_cdp",
+            "url": "https://example.com",
+            "title": "Example Domain",
+            "text": "Example Domain",
+            "links": [],
+        }
+        calls = []
+
+        def fake_browser_call(coroutine, timeout=45):
+            name = coroutine.cr_code.co_name
+            coroutine.close()
+            calls.append(name)
+            if name == "create_interactive_session":
+                return page
+            if name == "close_interactive_session":
+                return True
+            raise AssertionError(name)
+
+        with patch.dict(os.environ, {}, clear=True):
+            with patch("server.interactive_browser_status", return_value={"available": True}):
+                with patch("server.run_browser_coroutine", side_effect=fake_browser_call):
+                    result = server._agent_run_execute(payload)
+
+        self.assertEqual(result["browser_engine"], "playwright_cdp")
+        self.assertEqual(len(result["findings"]), 1)
+        self.assertEqual(calls, ["create_interactive_session", "close_interactive_session"])
+
+    def test_remote_agent_request_cannot_control_interactive_browser(self):
+        payload = server.AgentPlanRequest(
+            task="https://example.com খুলে পড়ো",
+            browser_engine="playwright_cdp",
+        )
+        remote_request = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.8"),
+            headers={},
+        )
+        with patch("server.create_run") as create_run:
+            with self.assertRaises(HTTPException) as caught:
+                server.agent_run(payload, remote_request)
+        self.assertEqual(caught.exception.status_code, 403)
+        create_run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

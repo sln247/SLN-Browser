@@ -14,13 +14,17 @@ TinyFish is a collection of web-access primitives and higher-level agent product
 | Mako | Web-native model for live workflows | Hosted model/product; no public source code for the hosted model is implied |
 | TinySearch | Ranked web search results with URLs and snippets | TinySearch API (base host: `api.search.tinyfish.ai`) |
 | TinyFetch | Fetch a URL and return cleaned Markdown, HTML or JSON, including rendered pages | TinyFetch API (base host: `api.fetch.tinyfish.ai`) |
-| TinyBrowser | Managed cloud Chromium session controlled through CDP | Session API + CDP WebSocket (see official reference; exact route is versioned) |
+| TinyBrowser | Managed cloud Chromium session controlled through CDP/Playwright/Puppeteer | `POST https://api.browser.tinyfish.ai` creates a session and returns `cdp_url`; `DELETE https://api.browser.tinyfish.ai/{session_id}` closes it |
 | TinyAgent | Natural-language goal execution with browser navigation and actions | `POST https://agent.tinyfish.ai/v1/automation/run`, `run-async`, `run-sse`, `run-batch` |
 | TinyResearch | Multi-source research and cited reports | `POST https://agent.tinyfish.ai/v1/automation/run-research` |
 | TinyMonitor | Scheduled checks for changes | Product API documented by TinyFish |
 | TinySet | Structured datasets collected from the live web | Product API documented by TinyFish |
 
-TinyFish also documents supporting infrastructure beyond the named APIs: credential vaulting, browser profiles/persistent sessions, proxy configuration, live browser preview, SDKs and MCP integrations. An independent SLN design must address these separately through encrypted secrets, isolated profiles, session lifecycle, proxy policy and an inspectable live session; the public cookbook alone does not provide this hosted infrastructure.
+TinyFish also documents supporting infrastructure beyond the named APIs: built-in LLM inference for TinyAgent, residential proxies, anti-bot handling at the infrastructure layer, screenshots/logs/source-URL storage, TinyVault credentials, reusable TinyProfiles, proxy configuration, live browser preview, SDKs and MCP integrations. TinyAgent requests can set an output schema, browser profile, proxy config, step/duration limits, webhook, profile and vault credential scopes. An independent SLN design must address these separately through an optional model provider, safe encrypted secrets, isolated profiles, session lifecycle, proxy policy, observable runs and an inspectable live session; the public cookbook alone does not provide this hosted infrastructure.
+
+The official TinyAgent request body includes `url` and `goal`, with optional `output_schema`, `browser_profile`, `proxy_config`, `agent_config`, `webhook_url`, profile and vault fields. The existing `tinyfish_agent.py` adapter correctly uses the documented `X-API-Key` header and `/v1/automation/run-sse` endpoint with the minimal `url` + `goal` body; it does not expose the broader optional configuration yet.
+
+TinySearch is a `GET` request to `https://api.search.tinyfish.ai?query=...`; TinyFetch is a `POST` to `https://api.fetch.tinyfish.ai` with a `urls` array. Both require the same `X-API-Key` header but are free within Hobby allowances. TinyBrowser session creation returns a CDP WebSocket URL that can be passed to Playwright's `connect_over_cdp`; the hosted browser itself is metered.
 
 Official references:
 - Product/API map: https://docs.tinyfish.ai/
@@ -121,8 +125,9 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ### Phase 1 — browser backend contract (in progress)
 - Added `GET /api/browser/capabilities` and an optional Playwright/CDP backend behind a separate dependency file.
 - Added Browser-workspace controls for navigation, link following, field fill, click, scroll and screenshots when the backend is configured.
-- A common backend Protocol and Agent tool-router integration are still outstanding.
-- Add contract tests against mocked backends and the existing HTTP backend.
+- The Agent now routes its bounded `open_page`, `open_pages`, `click_link` and optional `scroll_page` tools through the selected HTTP or Playwright backend; scroll is advertised only when the interactive backend is configured.
+- The Agent's Playwright path is read-only; per-page sessions are closed after extraction and all remaining sessions are closed in a final cleanup path.
+- A formal common backend Protocol and broader backend contract tests remain outstanding.
 
 ### Phase 2 — real browser execution (implementation in progress)
 - Added an optional Playwright 1.66.1 client that connects to a server-configured Chromium CDP endpoint.
@@ -132,10 +137,10 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 - Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
 - Do not install browser binaries or heavyweight packages in the default Termux requirements.
 
-### Phase 3 — autonomous task execution
-- Connect the planner to the capability registry and browser tools.
-- Add bounded observe -> decide -> act -> verify loops, progress events, retries and resumable checkpoints.
-- Add confirmation gates before form submission or any action that changes a website.
+### Phase 3 — autonomous task execution (in progress)
+- Connected the existing planner's open/read/follow-link tools to the selected Playwright/CDP backend when configured.
+- Keep the agent read-only until a separate confirmation design for form submission and website mutations is implemented.
+- Still needed: richer observe -> decide -> act -> verify loops, progress events, retries, resumable checkpoints, and user-visible per-action confirmations.
 - Verify source-backed extraction and comparisons with deterministic fixtures.
 
 ### Phase 4 — TinyFish-like workflows

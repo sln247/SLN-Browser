@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote_plus, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 import re
@@ -25,6 +25,8 @@ from playwright_backend import (
     screenshot_interactive,
     scroll_interactive,
     shutdown_interactive_browser,
+    run_browser_coroutine,
+    stop_browser_loop,
 )
 
 APP_VERSION = "0.7.0-dev"
@@ -573,6 +575,7 @@ class BrowserFormRequest(BaseModel):
 
 class AgentPlanRequest(BaseModel):
     task: str = Field(min_length=3, max_length=1000)
+    browser_engine: Literal["local", "playwright_cdp"] = "local"
 
 
 class TinyFishAgentRequest(BaseModel):
@@ -634,71 +637,83 @@ def browser_capabilities() -> dict[str, Any]:
 
 
 @app.post("/api/browser/interactive/navigate")
-async def browser_interactive_navigate(
+def browser_interactive_navigate(
     payload: InteractiveBrowserNavigateRequest,
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return await create_interactive_session(payload.url)
+    return run_browser_coroutine(create_interactive_session(payload.url), timeout=45)
 
 
 @app.post("/api/browser/interactive/click")
-async def browser_interactive_click(
+def browser_interactive_click(
     payload: InteractiveBrowserClickRequest,
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return await click_interactive(
-        payload.session_id,
-        selector=payload.selector,
-        index=payload.index,
-        confirmed=payload.confirmed,
+    return run_browser_coroutine(
+        click_interactive(
+            payload.session_id,
+            selector=payload.selector,
+            index=payload.index,
+            confirmed=payload.confirmed,
+        ),
+        timeout=30,
     )
 
 
 @app.post("/api/browser/interactive/type")
-async def browser_interactive_type(
+def browser_interactive_type(
     payload: InteractiveBrowserFillRequest,
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return await fill_interactive(
-        payload.session_id,
-        payload.selector,
-        payload.text,
-        confirmed=payload.confirmed,
+    return run_browser_coroutine(
+        fill_interactive(
+            payload.session_id,
+            payload.selector,
+            payload.text,
+            confirmed=payload.confirmed,
+        ),
+        timeout=30,
     )
 
 
 @app.post("/api/browser/interactive/scroll")
-async def browser_interactive_scroll(
+def browser_interactive_scroll(
     payload: InteractiveBrowserScrollRequest,
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return await scroll_interactive(payload.session_id, payload.delta_y)
+    return run_browser_coroutine(
+        scroll_interactive(payload.session_id, payload.delta_y),
+        timeout=30,
+    )
 
 
 @app.post("/api/browser/interactive/screenshot")
-async def browser_interactive_screenshot(
+def browser_interactive_screenshot(
     payload: InteractiveBrowserSessionRequest,
     request: Request,
 ) -> dict[str, str]:
     require_loopback_browser_client(request)
-    return await screenshot_interactive(payload.session_id)
+    return run_browser_coroutine(screenshot_interactive(payload.session_id), timeout=30)
 
 
 @app.delete("/api/browser/interactive/session/{session_id}")
-async def browser_interactive_close_session(session_id: str, request: Request) -> dict[str, Any]:
+def browser_interactive_close_session(session_id: str, request: Request) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    if not await close_interactive_session(session_id):
+    if not run_browser_coroutine(close_interactive_session(session_id), timeout=15):
         raise HTTPException(404, "Interactive browser session পাওয়া যায়নি।")
     return {"closed": True, "session_id": session_id}
 
 
 @app.on_event("shutdown")
-async def shutdown_browser_backends() -> None:
-    await shutdown_interactive_browser()
+def shutdown_browser_backends() -> None:
+    try:
+        run_browser_coroutine(shutdown_interactive_browser(), timeout=15)
+    finally:
+        stop_browser_loop()
 
 
 @app.post("/api/browser/navigate")
@@ -827,8 +842,69 @@ def select_agent_candidates(
 
 
 def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
-    """Run a bounded, read-only task using SLN search and its HTML browser."""
+    """Run a task and always release interactive sessions created for this run."""
+    if payload.browser_engine == "playwright_cdp":
+        status = interactive_browser_status()
+        if not status["available"]:
+            raise HTTPException(503, status["reason"] or "SLN Interactive browser চালু নেই।")
+    interactive_sessions: list[str] = []
+    try:
+        return _agent_run_execute_inner(payload, interactive_sessions)
+    finally:
+        for session_id in dict.fromkeys(interactive_sessions):
+            try:
+                run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+            except Exception:
+                pass
+
+
+def _agent_run_execute_inner(
+    payload: AgentPlanRequest,
+    interactive_sessions: list[str],
+) -> dict[str, Any]:
+    """Run a bounded, read-only task using the selected SLN browser backend."""
     task = payload.task.strip()
+
+    def open_agent_page(url: str) -> dict[str, Any]:
+        if payload.browser_engine == "playwright_cdp":
+            page = run_browser_coroutine(create_interactive_session(url), timeout=45)
+            session_id = page.get("session_id")
+            if isinstance(session_id, str):
+                interactive_sessions.append(session_id)
+            return page
+        return get_session().open(url)
+
+    def click_agent_link(session_id: str, index: int) -> dict[str, Any]:
+        if payload.browser_engine == "playwright_cdp":
+            return run_browser_coroutine(
+                click_interactive(session_id, index=index),
+                timeout=30,
+            )
+        return get_session(session_id).click(index)
+
+    def close_agent_page(page: dict[str, Any]) -> None:
+        if payload.browser_engine != "playwright_cdp":
+            return
+        session_id = page.get("session_id")
+        if not isinstance(session_id, str):
+            return
+        try:
+            run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+        except Exception:
+            pass
+        try:
+            interactive_sessions.remove(session_id)
+        except ValueError:
+            pass
+
+    def scroll_agent_page(session_id: str, delta_y: int) -> dict[str, Any]:
+        if payload.browser_engine != "playwright_cdp":
+            raise HTTPException(400, "SLN Local HTTP browser scroll সমর্থন করে না।")
+        return run_browser_coroutine(
+            scroll_interactive(session_id, delta_y),
+            timeout=30,
+        )
+
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
     search_query = agent_search_query(task)
@@ -844,9 +920,22 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
             return search(SearchRequest(q=query, limit=min(5, max(1, limit))))["results"]
 
         def hybrid_open(url: str) -> dict[str, Any]:
-            return get_session().open(url)
+            return open_agent_page(url)
 
-        hybrid_result = run_hybrid_agent(task, hybrid_search, hybrid_open)
+        hybrid_result = run_hybrid_agent(
+            task,
+            hybrid_search,
+            hybrid_open,
+            click_fn=click_agent_link,
+            scroll_fn=scroll_agent_page if payload.browser_engine == "playwright_cdp" else None,
+        )
+        if hybrid_result is None and payload.browser_engine == "playwright_cdp":
+            for session_id in dict.fromkeys(interactive_sessions):
+                try:
+                    run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+                except Exception:
+                    pass
+            interactive_sessions.clear()
         if hybrid_result:
             hybrid_steps = [
                 {"action": "hybrid_planning", "status": "completed",
@@ -854,6 +943,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
             ] + hybrid_result["steps"]
             return {
                 "task": task,
+                "browser_engine": payload.browser_engine,
                 "planner": hybrid_result["planner"],
                 "status": agent_run_status(len(hybrid_result["findings"]), 0, max(1, len(hybrid_result["findings"]))),
                 "steps": hybrid_steps,
@@ -985,8 +1075,9 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
             variants.append(urlunsplit((parts.scheme, desktop_host, parts.path, parts.query, "")))
         last_error: Exception | None = None
         for candidate_url in dict.fromkeys(variants):
+            page: dict[str, Any] | None = None
             try:
-                page = get_session().open(candidate_url)
+                page = open_agent_page(candidate_url)
                 text = " ".join(page.get("text", "").split())
                 page_title = page.get("title") or item.get("title", "Untitled")
                 page_relevant = agent_page_is_relevant(search_query, page_title, text)
@@ -1001,6 +1092,9 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
                 }
             except (HTTPException, requests.RequestException, ValueError) as exc:
                 last_error = exc
+            finally:
+                if page is not None:
+                    close_agent_page(page)
         if isinstance(last_error, HTTPException):
             reason = str(last_error.detail)
         elif last_error is not None:
@@ -1122,18 +1216,24 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
 
     if not findings:
         return {
-            "task": task, "planner": "SLN Rule Agent v0.2", "status": agent_run_status(0, len(errors), target_pages),
+            "task": task, "browser_engine": payload.browser_engine,
+            "planner": "SLN Rule Agent v0.2", "status": agent_run_status(0, len(errors), target_pages),
             "steps": steps, "findings": [], "errors": errors,
             "note": (
                 "সার্চে পাওয়া ফলাফলের শিরোনাম/সারাংশে কাজের বিষয়ের সঙ্গে মিল পাওয়া যায়নি; "
                 "তাই সম্পর্কহীন পেজ খোলা হয়নি।"
                 if not candidates else
-                "প্রাসঙ্গিক মনে হওয়া কোনো ওয়েবপেজ পড়া যায়নি। এটি read-only HTML agent; JavaScript চালায় না।"
+                (
+                    "প্রাসঙ্গিক মনে হওয়া কোনো ওয়েবপেজ পড়া যায়নি। SLN Interactive browser দিয়ে JavaScript-rendered পেজ পড়ার চেষ্টা করা হয়েছে।"
+                    if payload.browser_engine == "playwright_cdp" else
+                    "প্রাসঙ্গিক মনে হওয়া কোনো ওয়েবপেজ পড়া যায়নি। SLN Local HTTP browser JavaScript চালায় না।"
+                )
             )
         }
 
     return {
         "task": task,
+        "browser_engine": payload.browser_engine,
         "planner": "SLN Rule Agent v0.2",
         "status": agent_run_status(len(findings), len(errors), target_pages),
         "steps": steps,
@@ -1142,7 +1242,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
         "agent_mode": agent_mode,
         "errors": errors,
         "note": (
-            f"SLN Search ও HTTP Browser দিয়ে {len(findings)}টি প্রাসঙ্গিক পাবলিক পেজ পড়েছে। "
+            f"SLN Search ও {'SLN Interactive (Playwright/CDP)' if payload.browser_engine == 'playwright_cdp' else 'SLN Local HTTP'} Browser দিয়ে {len(findings)}টি প্রাসঙ্গিক পাবলিক পেজ পড়েছে। "
             f"অতিরিক্ত উৎসে {len(errors)}টি ত্রুটি হয়েছে। "
             + ("OpenAI API দিয়ে উৎসভিত্তিক উত্তর তৈরি হয়েছে।" if ai_answer else
                "OpenAI API অনুপলভ্য; নিয়মভিত্তিক ফলাফল দেখানো হয়েছে।")
@@ -1156,7 +1256,9 @@ from agent_store import create_run, finish_run, list_runs, read_run
 
 
 @app.post("/api/agent/run")
-def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
+def agent_run(payload: AgentPlanRequest, request: Request) -> dict[str, Any]:
+    if payload.browser_engine == "playwright_cdp":
+        require_loopback_browser_client(request)
     run_id = create_run(payload.task.strip())
     try:
         result = _agent_run_execute(payload)

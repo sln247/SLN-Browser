@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import base64
 import os
 import re
 import time
+import threading
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -43,6 +45,71 @@ _browser: Any = None
 _sessions: dict[str, "InteractiveBrowserSession"] = {}
 _sessions_lock = asyncio.Lock()
 _browser_lock = asyncio.Lock()
+_browser_loop: asyncio.AbstractEventLoop | None = None
+_browser_loop_thread: threading.Thread | None = None
+_browser_loop_guard = threading.Lock()
+
+
+def _browser_loop_main(loop: asyncio.AbstractEventLoop, ready: threading.Event) -> None:
+    asyncio.set_event_loop(loop)
+    ready.set()
+    loop.run_forever()
+    pending = asyncio.all_tasks(loop)
+    for task in pending:
+        task.cancel()
+    if pending:
+        loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+    loop.close()
+
+
+def _ensure_browser_loop() -> asyncio.AbstractEventLoop:
+    global _browser_loop, _browser_loop_thread
+    with _browser_loop_guard:
+        if _browser_loop is not None and _browser_loop.is_running():
+            return _browser_loop
+        loop = asyncio.new_event_loop()
+        ready = threading.Event()
+        thread = threading.Thread(
+            target=_browser_loop_main,
+            args=(loop, ready),
+            name="sln-playwright-loop",
+            daemon=True,
+        )
+        thread.start()
+        if not ready.wait(timeout=5):
+            raise RuntimeError("Interactive browser event loop did not start.")
+        _browser_loop = loop
+        _browser_loop_thread = thread
+        return loop
+
+
+def run_browser_coroutine(coroutine: Any, timeout: float = 45) -> Any:
+    """Run every Playwright operation on one dedicated loop, safe for sync agent tools."""
+    loop = _ensure_browser_loop()
+    if threading.current_thread() is _browser_loop_thread:
+        raise RuntimeError("Browser loop cannot synchronously wait on itself.")
+    future = asyncio.run_coroutine_threadsafe(coroutine, loop)
+    try:
+        return future.result(timeout=timeout)
+    except concurrent.futures.TimeoutError as exc:
+        future.cancel()
+        raise HTTPException(504, "Interactive browser action timed out.") from exc
+
+
+def stop_browser_loop() -> None:
+    """Stop the dedicated Playwright loop after all sessions have been closed."""
+    global _browser_loop, _browser_loop_thread
+    with _browser_loop_guard:
+        loop = _browser_loop
+        thread = _browser_loop_thread
+        if loop is None:
+            return
+        if loop.is_running():
+            loop.call_soon_threadsafe(loop.stop)
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=5)
+        _browser_loop = None
+        _browser_loop_thread = None
 
 
 def interactive_browser_status() -> dict[str, Any]:
