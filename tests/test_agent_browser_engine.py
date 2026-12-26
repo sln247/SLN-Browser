@@ -17,6 +17,17 @@ class AgentBrowserEngineRoutingTests(unittest.TestCase):
         self.assertEqual(len(snapshots), 2)
         self.assertEqual(snapshots[-1][-1]["status"], "completed")
 
+    def test_pre_cancelled_agent_returns_cancelled_without_opening_pages(self):
+        import threading
+
+        payload = server.AgentPlanRequest(task="https://example.com")
+        cancel_event = threading.Event()
+        cancel_event.set()
+        result = server._agent_run_execute(payload, cancel_event=cancel_event)
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(result["findings"], [])
+        self.assertEqual(result["steps"][-1]["action"], "cancel")
+
     def test_agent_request_defaults_to_local_http(self):
         payload = server.AgentPlanRequest(task="একটি ওয়েবসাইট পড়ো")
         self.assertEqual(payload.browser_engine, "local")
