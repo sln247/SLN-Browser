@@ -77,6 +77,9 @@ class AgentRelevanceTests(unittest.TestCase):
     def test_partial_when_some_findings_but_fewer_than_three_and_errors(self):
         self.assertEqual(agent_run_status(1, 2, 5), "partial")
 
+    def test_partial_when_findings_below_target_without_errors(self):
+        self.assertEqual(agent_run_status(2, 0, 5), "partial")
+
     def test_failed_when_no_findings(self):
         self.assertEqual(agent_run_status(0, 2, 5), "failed")
 
