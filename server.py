@@ -1325,16 +1325,26 @@ def _agent_run_execute_inner(
 from agent_store import create_run, finish_run, list_runs, read_run, update_run_progress
 
 
-def _execute_agent_background(run_id: str, payload: AgentPlanRequest) -> None:
+def _execute_agent_background(
+    run_id: str,
+    payload: AgentPlanRequest,
+    cancel_event: threading.Event,
+) -> None:
     """Execute a queued Agent run and persist its terminal result."""
     try:
-        result = _agent_run_execute(payload, run_id=run_id)
-    except HTTPException as exc:
-        finish_run(run_id, "failed", {"error": str(exc.detail)})
-    except Exception as exc:
-        finish_run(run_id, "failed", {"error": type(exc).__name__})
-    else:
-        finish_run(run_id, result.get("status", "failed"), result)
+        try:
+            result = _agent_run_execute(
+                payload, run_id=run_id, cancel_event=cancel_event
+            )
+        except HTTPException as exc:
+            finish_run(run_id, "failed", {"error": str(exc.detail)})
+        except Exception as exc:
+            finish_run(run_id, "failed", {"error": type(exc).__name__})
+        else:
+            finish_run(run_id, result.get("status", "failed"), result)
+    finally:
+        with _AGENT_CANCEL_LOCK:
+            _AGENT_CANCEL_EVENTS.pop(run_id, None)
 
 
 @app.post("/api/agent/start", status_code=202)
@@ -1347,8 +1357,29 @@ def agent_start(
     if payload.browser_engine == "playwright_cdp":
         require_loopback_browser_client(request)
     run_id = create_run(payload.task.strip())
-    background_tasks.add_task(_execute_agent_background, run_id, payload)
+    cancel_event = threading.Event()
+    with _AGENT_CANCEL_LOCK:
+        _AGENT_CANCEL_EVENTS[run_id] = cancel_event
+    background_tasks.add_task(
+        _execute_agent_background, run_id, payload, cancel_event
+    )
     return {"run_id": run_id, "status": "running"}
+
+
+@app.post("/api/agent/history/{run_id}/cancel")
+def agent_cancel(run_id: str) -> dict[str, str]:
+    """Request cooperative cancellation of an active background Agent run."""
+    record = read_run(run_id)
+    if record is None:
+        raise HTTPException(404, "এই Agent run পাওয়া যায়নি।")
+    if record["status"] != "running":
+        raise HTTPException(409, "এই Agent run আর চলমান নেই।")
+    with _AGENT_CANCEL_LOCK:
+        cancel_event = _AGENT_CANCEL_EVENTS.get(run_id)
+        if cancel_event is None:
+            raise HTTPException(409, "এই run-এর cancellation control পাওয়া যাচ্ছে না।")
+        cancel_event.set()
+    return {"run_id": run_id, "status": "cancelling"}
 
 
 @app.post("/api/agent/run")
