@@ -729,6 +729,67 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
         if len(findings) >= target_pages:
             break
 
+    # Recover after real extraction failures, not only when initial domains are few.
+    # Search at most twice, then read only unseen candidates within the remaining budget.
+    if not is_direct_url and len(findings) < target_pages:
+        retry_queries = [
+            f'"{search_query}" definition',
+            f'"{search_query}" methodology',
+        ]
+        attempted_urls = {normalize_url(item.get("url", "")) for item in unique_candidates}
+        attempted_hosts = {
+            (urlsplit(item.get("url", "")).hostname or "").lower().removeprefix("www.")
+            for item in unique_candidates if item.get("url")
+        }
+        for retry_query in retry_queries:
+            if len(findings) >= target_pages:
+                break
+            try:
+                retry_data = search(SearchRequest(q=retry_query, limit=20))
+                retry_items = []
+                for candidate in retry_data["results"]:
+                    candidate_url = candidate.get("url", "")
+                    candidate_key = normalize_url(candidate_url)
+                    candidate_host = (urlsplit(candidate_url).hostname or "").lower().removeprefix("www.")
+                    if (not candidate_key or candidate_key in attempted_urls or not candidate_host
+                            or not agent_search_result_is_relevant(
+                                search_query, candidate.get("title", ""), candidate.get("snippet", "")
+                            )):
+                        continue
+                    if query_is_english and candidate_host == "bn.wikipedia.org":
+                        continue
+                    if candidate_host.endswith("wikipedia.org") and candidate_host in attempted_hosts:
+                        continue
+                    retry_items.append(candidate)
+                    attempted_urls.add(candidate_key)
+                    attempted_hosts.add(candidate_host)
+                steps.append({
+                    "action": "search_retry",
+                    "status": "completed" if retry_items else "skipped",
+                    "detail": f"পরবর্তী extraction recovery: {len(retry_items)}টি নতুন প্রাসঙ্গিক উৎস পাওয়া গেছে ({retry_query})",
+                })
+                for item in retry_items:
+                    if len(findings) >= target_pages:
+                        break
+                    result = read_candidate(item)
+                    if result["kind"] == "failed":
+                        errors.append(f'{result["url"]}: {result["reason"]}')
+                        steps.append({"action": "extract", "status": "failed", "detail": f'{result["url"]}: {result["reason"]}'})
+                    elif result["kind"] == "skipped":
+                        steps.append({"action": "extract", "status": "skipped", "detail": f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই, উৎস বাদ: {result["title"]}'})
+                    else:
+                        page = result["page"]
+                        findings.append({
+                            "title": result["title"],
+                            "url": page.get("url", result["url"]),
+                            "source": item.get("source", "Search"),
+                            "snippet": result["text"][:1800] or item.get("snippet", ""),
+                            "document_type": page.get("document_type", "html"),
+                        })
+                        steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
+            except HTTPException as exc:
+                steps.append({"action": "search_retry", "status": "failed", "detail": str(exc.detail)})
+
     if not findings:
         return {
             "task": task, "planner": "SLN Rule Agent v0.2", "status": agent_run_status(0, len(errors), target_pages),
