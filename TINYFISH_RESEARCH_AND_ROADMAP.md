@@ -121,8 +121,9 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ### Phase 1 — browser backend contract (in progress)
 - Added `GET /api/browser/capabilities` and an optional Playwright/CDP backend behind a separate dependency file.
 - Added Browser-workspace controls for navigation, link following, field fill, click, scroll and screenshots when the backend is configured.
-- A common backend Protocol and Agent tool-router integration are still outstanding.
-- Add contract tests against mocked backends and the existing HTTP backend.
+- The Agent now routes its existing bounded `open_page`, `open_pages` and `click_link` tools through the selected HTTP or Playwright backend.
+- The Agent's Playwright path is read-only; per-page sessions are closed after extraction and all remaining sessions are closed in a final cleanup path.
+- A formal common backend Protocol and broader backend contract tests remain outstanding.
 
 ### Phase 2 — real browser execution (implementation in progress)
 - Added an optional Playwright 1.66.1 client that connects to a server-configured Chromium CDP endpoint.
@@ -132,10 +133,10 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 - Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
 - Do not install browser binaries or heavyweight packages in the default Termux requirements.
 
-### Phase 3 — autonomous task execution
-- Connect the planner to the capability registry and browser tools.
-- Add bounded observe -> decide -> act -> verify loops, progress events, retries and resumable checkpoints.
-- Add confirmation gates before form submission or any action that changes a website.
+### Phase 3 — autonomous task execution (in progress)
+- Connected the existing planner's open/read/follow-link tools to the selected Playwright/CDP backend when configured.
+- Keep the agent read-only until a separate confirmation design for form submission and website mutations is implemented.
+- Still needed: richer observe -> decide -> act -> verify loops, progress events, retries, resumable checkpoints, and user-visible per-action confirmations.
 - Verify source-backed extraction and comparisons with deterministic fixtures.
 
 ### Phase 4 — TinyFish-like workflows
