@@ -439,6 +439,10 @@ def run_hybrid_agent(
                                         for item in page.get("links", [])[:20]
                                         if isinstance(item, dict)
                                     ],
+                                    "fields": [
+                                        field for field in page.get("fields", [])[:20]
+                                        if isinstance(field, dict)
+                                    ],
                                 })
                                 success_count += 1
                                 steps.append({
@@ -495,6 +499,10 @@ def run_hybrid_agent(
                                     for item in page.get("links", [])[:20]
                                     if isinstance(item, dict)
                                 ],
+                                "fields": [
+                                    field for field in page.get("fields", [])[:20]
+                                    if isinstance(field, dict)
+                                ],
                             }}
                             steps.append({"action": "ai_open_page", "status": "completed", "detail": f"পড়া হয়েছে: {finding['title'][:140]}"})
                     elif name == "click_link":
@@ -548,6 +556,10 @@ def run_hybrid_agent(
                                         for item in page.get("links", [])[:20]
                                         if isinstance(item, dict)
                                     ],
+                                    "fields": [
+                                        field for field in page.get("fields", [])[:20]
+                                        if isinstance(field, dict)
+                                    ],
                                 }}
                                 steps.append({"action": "ai_click_link", "status": "completed", "detail": f"লিংক অনুসরণ করে পড়া হয়েছে: {finding['title'][:120]}"})
                     elif name == "scroll_page":
@@ -590,6 +602,10 @@ def run_hybrid_agent(
                                     for item in page.get("links", [])[:20]
                                     if isinstance(item, dict)
                                 ],
+                                "fields": [
+                                    field for field in page.get("fields", [])[:20]
+                                    if isinstance(field, dict)
+                                ],
                             }}
                             steps.append({
                                 "action": "ai_scroll_page",
@@ -623,6 +639,10 @@ def run_hybrid_agent(
                                     {"index": item.get("index"), "text": str(item.get("text", ""))[:180]}
                                     for item in page.get("links", [])[:20]
                                     if isinstance(item, dict)
+                                ],
+                                "fields": [
+                                    field for field in page.get("fields", [])[:20]
+                                    if isinstance(field, dict)
                                 ],
                             }}
                             steps.append({
