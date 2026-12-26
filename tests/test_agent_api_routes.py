@@ -211,6 +211,63 @@ class AgentRouteTests(unittest.TestCase):
                 server._AGENT_PENDING_ACTIONS.pop(run_id, None)
                 server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
 
+    def test_agent_approval_rejects_if_run_is_cancelling(self):
+        import threading
+        from fastapi import HTTPException
+        from unittest.mock import patch
+
+        run_id, request_id = "f" * 32, "1" * 32
+        cancel_event = threading.Event()
+        cancel_event.set()
+        approval_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS[run_id] = cancel_event
+            server._AGENT_APPROVAL_EVENTS[run_id] = approval_event
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": request_id}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                with self.assertRaises(HTTPException) as caught:
+                    server.agent_approval(
+                        run_id,
+                        server.AgentApprovalRequest(request_id=request_id, decision="approve"),
+                    )
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertFalse(approval_event.is_set())
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
+    def test_agent_approval_reject_decision_signals_without_approving(self):
+        import threading
+        from unittest.mock import patch
+
+        run_id, request_id = "2" * 32, "3" * 32
+        approval_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS[run_id] = threading.Event()
+            server._AGENT_APPROVAL_EVENTS[run_id] = approval_event
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": request_id}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                response = server.agent_approval(
+                    run_id,
+                    server.AgentApprovalRequest(request_id=request_id, decision="reject"),
+                )
+            self.assertEqual(response["status"], "rejected")
+            self.assertTrue(approval_event.is_set())
+            self.assertFalse(server._AGENT_APPROVAL_DECISIONS[run_id])
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
     def test_agent_approval_rejects_stale_request_id(self):
         import threading
         from fastapi import HTTPException
