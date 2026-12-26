@@ -108,18 +108,24 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 
 ## 6. Implementation order and definition of done
 
-### Phase 0 — transparency and audit
+### Phase 0 — transparency and audit (merged in PR #31)
 - Clearly label TinyFish as an external optional cloud provider, not SLN Local.
 - Publish this source/license/capability audit.
 - Keep SLN Local selected by default.
 
-### Phase 1 — browser backend contract
+### Phase 1 — browser backend contract (in progress)
+- Added `GET /api/browser/capabilities` and an optional Playwright/CDP backend behind a separate dependency file.
+- Added Browser-workspace controls for navigation, link following, field fill, click, scroll and screenshots when the backend is configured.
+- A common backend Protocol and Agent tool-router integration are still outstanding.
+### Phase 2 — real browser execution (implementation in progress)
 - Define a common interface for navigate, click, type, scroll, screenshot, extract, form interaction and close.
 - Return capability metadata from each backend; the UI must hide/disable unsupported actions.
 - Add contract tests against mocked backends and the existing HTTP backend.
 
-### Phase 2 — real browser execution
-- Implement a Playwright/CDP backend behind an optional dependency boundary.
+### Phase 2 — real browser execution (implementation in progress)
+- Added an optional Playwright 1.66.1 client that connects to a server-configured Chromium CDP endpoint.
+- Added bounded sessions, per-request public-URL checks, timeouts, text/screenshot limits, localhost-only control routes, and explicit confirmation for likely mutating controls.
+- The Playwright code path has not yet been tested against a live CDP browser. Mocked CI tests are required before merge; real Android/Termux smoke tests remain unverified.
 - Investigate Android Chrome via ADB as a separate experimental backend.
 - Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
 - Do not install browser binaries or heavyweight packages in the default Termux requirements.
