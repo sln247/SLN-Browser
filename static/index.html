@@ -262,7 +262,7 @@
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
-      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন HTML/PDF/DOCX পড়ে। SLN Interactive নির্বাচন করলে কনফিগার করা CDP browser দিয়ে JavaScript-rendered page পড়া, link follow ও scroll করা যায়; এই Agent mode read-only, form submit বা website পরিবর্তন করে না। SLN কোনো TinyFish API, account বা cloud dependency ব্যবহার করে না। Cancel হলো cooperative: চলমান HTTP/CDP request শেষ বা timeout হওয়া পর্যন্ত সামান্য সময় লাগতে পারে।</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন HTML/PDF/DOCX পড়ে। SLN Interactive নির্বাচন করলে কনফিগার করা CDP browser দিয়ে JavaScript-rendered page পড়া, link follow ও scroll করা যায়; এই Agent নিজে থেকে form submit করে না; আপনি স্পষ্টভাবে চাইলে প্রতিটি public form submit-এর আগে destination ও method দেখিয়ে অনুমোদন চাইবে। Login, password, OTP, payment বা purchase form submit করা যাবে না। SLN কোনো TinyFish API, account বা cloud dependency ব্যবহার করে না। Cancel হলো cooperative: চলমান HTTP/CDP request শেষ বা timeout হওয়া পর্যন্ত সামান্য সময় লাগতে পারে।</p>
     </section>
 
     <section id="researchPage" class="page-view">
@@ -707,6 +707,7 @@
         runStatus.textContent = "Agent চালু হয়েছে · Run " + started.run_id.slice(0, 8);
         let data = null;
         let lastProgressCount = 0;
+        let lastPendingApprovalId = null;
         for (let poll = 0; poll < 900; poll += 1) {
           const progressResponse = await fetch(
             "/api/agent/history/" + encodeURIComponent(started.run_id),
@@ -716,7 +717,9 @@
           const record = await progressResponse.json();
           const progress = record.result || {};
           const liveSteps = progress.steps || [];
-          if (liveSteps.length !== lastProgressCount) {
+          const pendingApproval = progress.pending_confirmation || null;
+          const pendingApprovalId = pendingApproval && pendingApproval.request_id;
+          if (liveSteps.length !== lastProgressCount || pendingApprovalId !== lastPendingApprovalId) {
             runSteps.replaceChildren();
             const liveHeading = document.createElement("h3");
             liveHeading.textContent = "লাইভ কাজের ধাপ";
@@ -728,7 +731,70 @@
               line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
               runSteps.append(line);
             }
+            if (pendingApproval) {
+              const card = document.createElement("section");
+              card.style.cssText = "padding:14px;margin-top:12px;border:1px solid #d69e36;border-radius:12px;background:var(--panel);display:grid;gap:9px";
+              const heading = document.createElement("strong");
+              heading.textContent = "আপনার অনুমোদন প্রয়োজন — Form Submit";
+              card.append(heading);
+              const warning = document.createElement("p");
+              warning.textContent = "নিচের destination-এ form data পাঠানো হবে। URL ও method যাচাই করে সিদ্ধান্ত নিন।";
+              card.append(warning);
+              for (const [label, value] of [
+                ["Submit control", pendingApproval.submit_label],
+                ["Method", pendingApproval.method],
+                ["Destination", pendingApproval.action_url],
+                ["Current page", pendingApproval.page_url],
+                ["Form summary", pendingApproval.form_summary]
+              ]) {
+                const row = document.createElement("p");
+                row.style.cssText = "font-size:12px;overflow-wrap:anywhere;margin:0";
+                row.textContent = label + ": " + (value || "—");
+                card.append(row);
+              }
+              const actions = document.createElement("div");
+              actions.style.cssText = "display:flex;gap:9px;flex-wrap:wrap";
+              const approve = document.createElement("button");
+              approve.type = "button";
+              approve.textContent = "অনুমোদন করে Submit";
+              const reject = document.createElement("button");
+              reject.type = "button";
+              reject.textContent = "প্রত্যাখ্যান";
+              reject.style.cssText = "background:#3b2529;color:#ffd7dc";
+              const decisionStatus = document.createElement("p");
+              decisionStatus.style.cssText = "font-size:12px;color:var(--muted);margin:0";
+              const sendDecision = async decision => {
+                approve.disabled = true;
+                reject.disabled = true;
+                decisionStatus.textContent = "আপনার সিদ্ধান্ত পাঠানো হচ্ছে…";
+                try {
+                  const response = await fetch(
+                    "/api/agent/history/" + encodeURIComponent(started.run_id) + "/approval",
+                    {
+                      method:"POST",
+                      headers:{"Content-Type":"application/json"},
+                      body:JSON.stringify({request_id:pendingApproval.request_id,decision})
+                    }
+                  );
+                  const answer = await response.json();
+                  if (!response.ok) throw new Error(answer.detail || "Approval request failed");
+                  decisionStatus.textContent = decision === "approve"
+                    ? "অনুমোদন দেওয়া হয়েছে; Agent form submit করছে…"
+                    : "Form submit প্রত্যাখ্যান করা হয়েছে।";
+                } catch (error) {
+                  decisionStatus.textContent = "সিদ্ধান্ত পাঠানো যায়নি: " + error.message;
+                  approve.disabled = false;
+                  reject.disabled = false;
+                }
+              };
+              approve.addEventListener("click", () => sendDecision("approve"));
+              reject.addEventListener("click", () => sendDecision("reject"));
+              actions.append(approve, reject);
+              card.append(actions, decisionStatus);
+              runSteps.append(card);
+            }
             lastProgressCount = liveSteps.length;
+            lastPendingApprovalId = pendingApprovalId;
           }
           runStatus.textContent = agentCancelRequested
             ? "বাতিলের অনুরোধ প্রক্রিয়াধীন… · " + liveSteps.length + "টি ধাপ"
