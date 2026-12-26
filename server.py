@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -137,7 +137,7 @@ def search_bing_rss(query: str, limit: int) -> list[dict[str, str]]:
 def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
     """Last-resort topic search using Wikimedia's public MediaWiki API."""
     headers = {
-        "User-Agent": "SLNBrowser/0.3 (personal learning project)",
+        "User-Agent": "SLNBrowser/0.3.1 (personal learning project)",
         "Accept-Language": "bn,en;q=0.8",
     }
     last_error: Exception | None = None
