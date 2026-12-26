@@ -4,7 +4,7 @@ Run with: python -m unittest discover -s tests -v
 """
 import unittest
 
-from server import agent_page_is_relevant, agent_run_status, agent_search_query, agent_target_page_count, normalize_url
+from server import agent_page_is_relevant, agent_relevance_score, agent_run_status, agent_search_query, agent_search_result_is_relevant, agent_target_page_count, normalize_url
 
 
 class AgentRelevanceTests(unittest.TestCase):
@@ -13,6 +13,34 @@ class AgentRelevanceTests(unittest.TestCase):
             agent_search_query("What is a Retrospective Cohort Study?"),
             "retrospective cohort study",
         )
+
+
+    def test_relevance_filter_is_stable_for_identical_input(self):
+        query = "retrospective cohort study"
+        title = "Retrospective Cohort Study: Definition and Design"
+        snippet = "A retrospective cohort study follows a defined group."
+        first = agent_search_result_is_relevant(query, title, snippet)
+        second = agent_search_result_is_relevant(query, title, snippet)
+        self.assertEqual(first, second)
+        self.assertEqual(
+            agent_relevance_score(query, title, snippet),
+            agent_relevance_score(query, title, snippet),
+        )
+
+    def test_question_word_noise_does_not_change_topic_score(self):
+        title = "Retrospective Cohort Study: Definition and Design"
+        snippet = "A retrospective cohort study follows a defined group."
+        self.assertEqual(
+            agent_relevance_score("retrospective cohort study", title, snippet),
+            agent_relevance_score("what is a retrospective cohort study", title, snippet),
+        )
+
+    def test_incidental_single_topic_word_is_rejected(self):
+        self.assertFalse(agent_search_result_is_relevant(
+            "retrospective cohort study",
+            "General research methods",
+            "This article briefly mentions retrospective studies.",
+        ))
 
     def test_matching_title_is_relevant(self):
         self.assertTrue(agent_page_is_relevant(
