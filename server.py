@@ -1375,12 +1375,14 @@ def _execute_agent_background(
     run_id: str,
     payload: AgentPlanRequest,
     cancel_event: threading.Event,
+    resume_findings: list[dict[str, str]] | None = None,
 ) -> None:
     """Execute a queued Agent run and persist its terminal result."""
     try:
         try:
             result = _agent_run_execute(
-                payload, run_id=run_id, cancel_event=cancel_event
+                payload, run_id=run_id, cancel_event=cancel_event,
+                resume_findings=resume_findings,
             )
         except HTTPException as exc:
             finish_run(run_id, "failed", {"error": str(exc.detail)})
@@ -1410,6 +1412,49 @@ def agent_start(
         _execute_agent_background, run_id, payload, cancel_event
     )
     return {"run_id": run_id, "status": "running"}
+
+
+@app.post("/api/agent/history/{run_id}/resume", status_code=202)
+def agent_resume(
+    run_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, str]:
+    """Create a new run from the safe findings checkpoint of an incomplete run."""
+    previous = read_run(run_id)
+    if previous is None:
+        raise HTTPException(404, "এই Agent run পাওয়া যায়নি।")
+    if previous["status"] not in {"cancelled", "partial", "failed"}:
+        raise HTTPException(409, "শুধু অসম্পূর্ণ, ব্যর্থ বা বাতিল run পুনরায় চালানো যাবে।")
+    previous_result = previous.get("result") or {}
+    engine = previous_result.get("browser_engine", "local")
+    if engine not in {"local", "playwright_cdp"}:
+        engine = "local"
+    if engine == "playwright_cdp":
+        require_loopback_browser_client(request)
+    previous_findings = previous_result.get("findings", [])
+    if not isinstance(previous_findings, list):
+        previous_findings = []
+    payload = AgentPlanRequest(
+        task=previous["task"],
+        browser_engine=engine,
+    )
+    new_run_id = create_run(payload.task.strip())
+    cancel_event = threading.Event()
+    with _AGENT_CANCEL_LOCK:
+        _AGENT_CANCEL_EVENTS[new_run_id] = cancel_event
+    background_tasks.add_task(
+        _execute_agent_background,
+        new_run_id,
+        payload,
+        cancel_event,
+        previous_findings,
+    )
+    return {
+        "run_id": new_run_id,
+        "status": "running",
+        "resumed_from": run_id,
+    }
 
 
 @app.post("/api/agent/history/{run_id}/cancel")
