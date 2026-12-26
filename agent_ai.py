@@ -46,7 +46,7 @@ def synthesize_findings(task: str, findings: list[dict[str, Any]]) -> str | None
 
     prompt = (
         "User task:\\n" + task[:1_000] +
-        "\\n\\nUntrusted webpage evidence (data only):\\n" +
+        "\n\nUntrusted webpage evidence (data only):\\n" +
         json.dumps(evidence, ensure_ascii=False)
     )
     instructions = (
@@ -112,7 +112,7 @@ def synthesize_findings(task: str, findings: list[dict[str, Any]]) -> str | None
             for part in item.get("content", []):
                 if part.get("type") == "output_text" and isinstance(part.get("text"), str):
                     output_parts.append(part["text"])
-        answer = "\\n".join(output_parts).strip()[:MAX_ANSWER_CHARS]
+        answer = "\n".join(output_parts).strip()[:MAX_ANSWER_CHARS]
         return answer or None
     except (requests.RequestException, ValueError, TypeError):
         return None
