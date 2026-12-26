@@ -138,49 +138,41 @@ def run_hybrid_agent(
                 gemini_text: list[str] = []
             else:
                 declarations = [{
+                    "type": "function",
                     "name": tool["name"],
                     "description": tool["description"],
-                    "parametersJsonSchema": tool["parameters"],
+                    "parameters": {
+                        key: value for key, value in tool["parameters"].items()
+                        if key != "additionalProperties"
+                    },
                 } for tool in TOOLS]
                 response = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    "https://generativelanguage.googleapis.com/v1beta/interactions",
                     headers={
                         "x-goog-api-key": api_key,
                         "Content-Type": "application/json",
                     },
                     json={
-                        "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]},
-                        "contents": input_items,
-                        "tools": [{"functionDeclarations": declarations}],
-                        "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
-                        "generationConfig": {"maxOutputTokens": 1400},
+                        "model": model,
+                        "store": False,
+                        "system_instruction": INSTRUCTIONS,
+                        "input": input_items,
+                        "tools": declarations,
+                        "tool_choice": "auto",
+                        "max_output_tokens": 1400,
                     },
                     timeout=(8, 35),
                 )
                 response.raise_for_status()
                 payload = response.json()
-                candidates = payload.get("candidates", [])
-                if not isinstance(candidates, list) or not candidates:
+                output_items = payload.get("steps", [])
+                if not isinstance(output_items, list):
                     return None
-                model_content = candidates[0].get("content", {})
-                if not isinstance(model_content, dict):
-                    return None
-                output_items = [model_content]
-                calls = []
-                gemini_text = []
-                for part in model_content.get("parts", []):
-                    if not isinstance(part, dict):
-                        continue
-                    function_call = part.get("functionCall")
-                    if isinstance(function_call, dict):
-                        calls.append({
-                            "type": "function_call",
-                            "name": function_call.get("name"),
-                            "call_id": function_call.get("id", ""),
-                            "arguments": function_call.get("args", {}),
-                        })
-                    elif isinstance(part.get("text"), str):
-                        gemini_text.append(part["text"])
+                calls = [
+                    item for item in output_items
+                    if isinstance(item, dict) and item.get("type") == "function_call"
+                ]
+                gemini_text = [str(payload.get("output_text", ""))]
         except (requests.RequestException, ValueError, TypeError, AttributeError):
             return None
 
@@ -329,16 +321,14 @@ def run_hybrid_agent(
                     "output": json.dumps(result, ensure_ascii=False),
                 })
             else:
-                function_response = {
-                    "name": str(call.get("name", "")),
-                    "response": result,
-                }
-                call_id = str(call.get("call_id", ""))
-                if call_id:
-                    function_response["id"] = call_id
                 input_items.append({
-                    "role": "function",
-                    "parts": [{"functionResponse": function_response}],
+                    "type": "function_result",
+                    "name": str(call.get("name", "")),
+                    "call_id": str(call.get("call_id", "")),
+                    "result": [{
+                        "type": "text",
+                        "text": json.dumps(result, ensure_ascii=False),
+                    }],
                 })
         if tool_calls >= MAX_TOOL_CALLS:
             # Give the model one final opportunity to summarize the bounded evidence.
