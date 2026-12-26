@@ -4,7 +4,7 @@ Run with: python -m unittest discover -s tests -v
 """
 import unittest
 
-from server import agent_page_is_relevant, agent_search_query, normalize_url
+from server import agent_page_is_relevant, agent_run_status, agent_search_query, normalize_url
 
 
 class AgentRelevanceTests(unittest.TestCase):
@@ -27,6 +27,15 @@ class AgentRelevanceTests(unittest.TestCase):
             "Yusufpur Union, Debidwar",
             "A local union in Bangladesh with administrative information.",
         ))
+
+    def test_three_findings_complete_even_if_extra_sources_fail(self):
+        self.assertEqual(agent_run_status(3, 2), "completed")
+
+    def test_partial_when_some_findings_but_fewer_than_three_and_errors(self):
+        self.assertEqual(agent_run_status(1, 2), "partial")
+
+    def test_failed_when_no_findings(self):
+        self.assertEqual(agent_run_status(0, 2), "failed")
 
     def test_url_normalization_removes_tracking_query_and_www(self):
         self.assertEqual(
