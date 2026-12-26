@@ -45,6 +45,11 @@ SENSITIVE_FIELD_WORDS = re.compile(
     r"account number|social security|ssn|national id|pin)\b",
     re.IGNORECASE,
 )
+HIGH_RISK_FORM_WORDS = re.compile(
+    r"\b(payment|credit card|debit card|bank|transfer|withdraw|delete|remove|"
+    r"password|login|log in|sign in|sign up|purchase|checkout|buy now|subscribe)\b",
+    re.IGNORECASE,
+)
 
 _playwright_manager: Any = None
 _browser: Any = None
@@ -459,6 +464,106 @@ async def click_interactive(
             raise HTTPException(504, "Control-এ click করতে সময়সীমা অতিক্রম করেছে।") from exc
         except Exception as exc:
             raise HTTPException(400, "নির্বাচিত control-এ click করা যায়নি।") from exc
+        session.last_used = time.monotonic()
+        return await session.snapshot()
+
+
+async def inspect_form_submit(session_id: str, selector: str) -> dict[str, Any]:
+    """Describe a public form submit control without clicking or submitting it."""
+    session = _get_session(session_id)
+    safe_selector = validate_selector(selector)
+    async with session.lock:
+        locator = session.page.locator(safe_selector)
+        try:
+            if await locator.count() != 1:
+                raise HTTPException(400, "Submit control selector অবশ্যই একটি control নির্দেশ করবে।")
+            metadata = await locator.evaluate(
+                """el => {
+                    const form = el.form || el.closest('form');
+                    const tag = el.tagName.toLowerCase();
+                    const type = String(el.type || '').toLowerCase();
+                    const formText = form ? (form.innerText || '').slice(0, 600) : '';
+                    const controls = form ? Array.from(form.querySelectorAll('input,textarea'))
+                        .slice(0, 40).map(field => ({
+                            type: field.getAttribute('type') || '',
+                            name: field.getAttribute('name') || '',
+                            placeholder: field.getAttribute('placeholder') || '',
+                            aria_label: field.getAttribute('aria-label') || '',
+                            autocomplete: field.getAttribute('autocomplete') || '',
+                            label: Array.from(field.labels || []).map(label => (label.innerText || '').trim()).join(' ')
+                        })) : [];
+                    return {
+                        tag, type,
+                        text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 180),
+                        page_url: location.href,
+                        action_url: form ? (el.formAction || form.action || location.href) : '',
+                        method: form ? String(el.formMethod || form.method || 'get').toUpperCase() : '',
+                        target: form ? (el.formTarget || form.target || '') : '',
+                        form_text: formText,
+                        in_form: Boolean(form),
+                        controls
+                    };
+                }"""
+            )
+            if not metadata.get("in_form") or metadata.get("type") != "submit":
+                raise HTTPException(400, "শুধু HTML form-এর submit control অনুমোদিত।")
+            if metadata.get("method") not in {"GET", "POST"}:
+                raise HTTPException(400, "এই form method অনুমোদিত নয়।")
+            if metadata.get("target") not in {"", "_self"}:
+                raise HTTPException(400, "নতুন tab বা window খোলে এমন form submit অনুমোদিত নয়।")
+            action_url = str(metadata.get("action_url", ""))
+            validate_public_url(action_url)
+            controls = metadata.get("controls", [])
+            if any(
+                isinstance(field, dict) and is_sensitive_field(field)
+                for field in controls
+            ):
+                raise HTTPException(403, "Authentication বা payment field থাকা form submit করা যাবে না।")
+            risk_text = " ".join(
+                str(metadata.get(key, "")) for key in ("text", "form_text", "action_url")
+            )
+            if HIGH_RISK_FORM_WORDS.search(risk_text):
+                raise HTTPException(403, "High-risk বা account/payment form submit করা যাবে না।")
+            session.last_used = time.monotonic()
+            return {
+                "page_url": str(metadata.get("page_url", ""))[:1000],
+                "action_url": action_url[:1000],
+                "method": str(metadata.get("method", "")),
+                "submit_label": str(metadata.get("text", ""))[:180],
+                "form_summary": " ".join(str(metadata.get("form_text", "")).split())[:400],
+            }
+        except HTTPException:
+            raise
+        except PlaywrightTimeoutError as exc:
+            raise HTTPException(504, "Form submit control পরীক্ষা করতে সময়সীমা অতিক্রম করেছে।") from exc
+        except Exception as exc:
+            raise HTTPException(400, "Form submit control যাচাই করা যায়নি।") from exc
+
+
+async def submit_form_interactive(
+    session_id: str,
+    selector: str,
+    confirmed: bool = False,
+) -> dict[str, Any]:
+    """Submit a validated public form only after an explicit human approval."""
+    if not confirmed:
+        raise HTTPException(409, "Form submit করার আগে ব্যবহারকারীর স্পষ্ট অনুমোদন প্রয়োজন।")
+    await inspect_form_submit(session_id, selector)
+    session = _get_session(session_id)
+    safe_selector = validate_selector(selector)
+    async with session.lock:
+        try:
+            await session.page.locator(safe_selector).click(timeout=ACTION_TIMEOUT_MS)
+            try:
+                await session.page.wait_for_load_state(
+                    "domcontentloaded", timeout=8_000
+                )
+            except PlaywrightTimeoutError:
+                pass
+        except PlaywrightTimeoutError as exc:
+            raise HTTPException(504, "Form submit control চালাতে সময়সীমা অতিক্রম করেছে।") from exc
+        except Exception as exc:
+            raise HTTPException(400, "Form submit করা যায়নি।") from exc
         session.last_used = time.monotonic()
         return await session.snapshot()
 
