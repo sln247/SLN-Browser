@@ -142,7 +142,7 @@ class HybridPlannerTests(unittest.TestCase):
                     )
         click_fn.assert_called_once_with(session_id, 0)
         legacy_session.assert_not_called()
-        self.assertEqual(result["findings"][1]["text"], "Rendered details")
+        self.assertEqual(result["findings"][1]["snippet"], "Rendered details")
 
     def test_click_link_rejects_invalid_session_and_index(self):
         invalid_session_call = {
