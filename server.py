@@ -561,15 +561,11 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
                 )
                 ranked_candidates.append((score, position, candidate))
             ranked_candidates.sort(key=lambda row: (-row[0], row[1]))
-            # Search providers may return sparse snippets. Do not discard every
-            # result before opening pages; use relevance for ordering, then
-            # validate the actual page content after extraction.
+            # Never open unrelated fallback results just to fill the page budget.
+            # A source must show at least one topic-token match in its title/snippet.
             positive_candidates = [row for row in ranked_candidates if row[0] > 0]
-            if positive_candidates:
-                candidates = [row[2] for row in positive_candidates[:20]]
-            else:
-                candidates = [row[2] for row in ranked_candidates[:20]]
-            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি সার্চ ফলাফল পাওয়া গেছে; ডুপ্লিকেট ও প্রাসঙ্গিকতা যাচাই করে সর্বোচ্চ {min(12, max(target_pages * 2, target_pages))}টি উৎস বিবেচনা; লক্ষ্য {target_pages}টি প্রাসঙ্গিক পেজ'})
+            candidates = [row[2] for row in positive_candidates[:20]]
+            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল পাওয়া গেছে; এর মধ্যে {len(positive_candidates)}টি শিরোনাম/সারাংশে বিষয়ের মিল পেয়েছে; সর্বোচ্চ {min(12, max(target_pages * 2, target_pages))}টি উৎস বিবেচনা; লক্ষ্য {target_pages}টি প্রাসঙ্গিক পেজ'})
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
