@@ -243,7 +243,7 @@ def merge_results(
     for group in groups:
         for item in group:
             url_key = normalize_url(item["url"])
-            title_key = re.sub(r"[^\\w]+", "", item.get("title", "").lower())
+            title_key = re.sub(r"[^\w]+", "", item.get("title", "").lower())
             if url_key and url_key not in seen_urls and title_key not in seen_titles:
                 seen_urls.add(url_key)
                 if title_key:
