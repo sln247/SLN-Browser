@@ -316,7 +316,7 @@ def filter_relevant_results(
 
 
 def agent_relevance_score(query: str, title: str, text: str) -> int:
-    """Score whether a candidate page actually addresses the requested topic."""
+    """Score topic overlap, giving page titles substantially more weight."""
     terms = _normalized_query_tokens(query)
     question_words = {
         "কয়টি", "কত", "কি", "কী", "কেন", "কিভাবে", "কীভাবে",
@@ -331,8 +331,26 @@ def agent_relevance_score(query: str, title: str, text: str) -> int:
     text_terms = _normalized_query_tokens(text[:12000])
     title_hits = len(terms & title_terms)
     body_hits = len(terms & text_terms)
-    # A title match is important; body-only incidental mentions are insufficient.
     return title_hits * 6 + min(body_hits, 12)
+
+
+def agent_page_is_relevant(query: str, title: str, text: str) -> bool:
+    """Reject pages that only mention query words incidentally."""
+    terms = _normalized_query_tokens(query)
+    question_words = {
+        "কয়টি", "কত", "কি", "কী", "কেন", "কিভাবে", "কীভাবে",
+        "এবং", "অথবা", "বল", "বলো", "জানাও", "দাও",
+        "what", "which", "who", "when", "where", "why", "how", "many",
+        "much", "tell", "list", "explain",
+    }
+    terms = {term for term in terms if term not in question_words and len(term) > 1}
+    if not terms:
+        return False
+    title_hits = len(terms & _normalized_query_tokens(title))
+    body_hits = len(terms & _normalized_query_tokens(text[:12000]))
+    # Require a meaningful title match, or strong body coverage.
+    # This intentionally prefers no source over a confidently wrong source.
+    return title_hits >= 2 or (title_hits >= 1 and body_hits >= 5) or body_hits >= 7
 
 
 def make_summary(results: list[dict[str, str]]) -> str:
@@ -535,7 +553,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         text = " ".join(page.get("text", "").split())
         page_title = page.get("title") or item.get("title", "Untitled")
         content_score = agent_relevance_score(task, page_title, text)
-        if content_score < 3:
+        if not is_direct_url and not agent_page_is_relevant(task, page_title, text):
             detail = f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই, উৎস বাদ: {page_title}'
             steps.append({"action": "extract", "status": "skipped", "detail": detail})
             continue
