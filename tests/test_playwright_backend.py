@@ -46,7 +46,9 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
             os.environ,
             {"SLN_BROWSER_CDP_ENDPOINT": "http://127.0.0.1:9222"},
             clear=True,
-        ), patch.object(backend, "async_playwright", None):
+        ), patch.object(backend, "async_playwright", None), patch.object(
+            backend, "validate_public_url", return_value="https://example.com"
+        ):
             with self.assertRaises(HTTPException) as caught:
                 asyncio.run(backend.create_interactive_session("https://example.com"))
         self.assertEqual(caught.exception.status_code, 503)
@@ -68,6 +70,47 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
         self.assertFalse(backend.is_mutating_control({
             "tag": "A", "type": "", "in_form": False, "text": "Read more"
         }))
+
+    def test_capabilities_endpoint_reports_local_and_optional_engines(self):
+        from fastapi.testclient import TestClient
+        from server import app
+
+        with patch("server.interactive_browser_status", return_value={
+            "id": "playwright_cdp",
+            "name": "SLN Interactive (Playwright/CDP)",
+            "available": False,
+            "reason": "not configured",
+            "capabilities": ["javascript", "navigate"],
+        }):
+            client = TestClient(app, client=("127.0.0.1", 12345))
+            response = client.get("/api/browser/capabilities")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["default_engine"], "http")
+        self.assertTrue(payload["engines"][0]["available"])
+        self.assertFalse(payload["engines"][1]["available"])
+
+    def test_interactive_control_routes_reject_non_loopback_clients(self):
+        from fastapi.testclient import TestClient
+        from server import app
+
+        client = TestClient(app, client=("10.0.0.8", 12345))
+        response = client.post(
+            "/api/browser/interactive/navigate",
+            json={"url": "https://example.com"},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_screenshot_route_uses_session_only_payload(self):
+        from fastapi.testclient import TestClient
+        from server import app
+
+        client = TestClient(app, client=("127.0.0.1", 12345))
+        response = client.post(
+            "/api/browser/interactive/screenshot",
+            json={"session_id": "missing-session"},
+        )
+        self.assertEqual(response.status_code, 404)
 
 
 if __name__ == "__main__":
