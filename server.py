@@ -550,55 +550,89 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
+    # Fetch independent candidate pages concurrently. Each worker receives its
+    # own browser session; a failed/blocked site cannot stall other sources.
+    unique_candidates: list[dict[str, str]] = []
     seen_candidate_urls: set[str] = set()
     for item in candidates:
-        if len(findings) >= 3:
+        url = item.get("url", "")
+        url_key = normalize_url(url)
+        if url_key and url_key not in seen_candidate_urls:
+            seen_candidate_urls.add(url_key)
+            unique_candidates.append(item)
+        if len(unique_candidates) >= 8:
             break
+
+    def read_candidate(item: dict[str, str]) -> dict[str, Any]:
         original_url = item["url"]
-        url_key = normalize_url(original_url)
-        if not url_key or url_key in seen_candidate_urls:
-            continue
-        seen_candidate_urls.add(url_key)
-        # Wikimedia mobile hostnames sometimes reject automated HTTP clients.
-        # Retry the equivalent desktop URL before moving to the next search result.
-        url_variants = [original_url]
+        variants = [original_url]
         parts = urlsplit(original_url)
         if parts.hostname and parts.hostname.endswith(".m.wikipedia.org"):
             desktop_host = parts.hostname.replace(".m.wikipedia.org", ".wikipedia.org")
-            url_variants.append(urlunsplit((parts.scheme, desktop_host, parts.path, parts.query, "")))
-        page = None
-        last_error = None
-        for candidate_url in dict.fromkeys(url_variants):
+            variants.append(urlunsplit((parts.scheme, desktop_host, parts.path, parts.query, "")))
+        last_error: Exception | None = None
+        for candidate_url in dict.fromkeys(variants):
             try:
                 page = get_session().open(candidate_url)
-                break
+                text = " ".join(page.get("text", "").split())
+                page_title = page.get("title") or item.get("title", "Untitled")
+                page_relevant = agent_page_is_relevant(search_query, page_title, text)
+                result_relevant = agent_page_is_relevant(
+                    search_query, item.get("title", ""), item.get("snippet", "")
+                )
+                if not is_direct_url and not (page_relevant or result_relevant):
+                    return {"kind": "skipped", "url": original_url, "title": page_title}
+                return {
+                    "kind": "completed", "item": item, "page": page,
+                    "text": text, "title": page_title, "url": original_url,
+                }
             except (HTTPException, requests.RequestException, ValueError) as exc:
                 last_error = exc
-        if page is None:
-            detail = last_error.detail if isinstance(last_error, HTTPException) else type(last_error).__name__ if last_error else "UnknownError"
-            errors.append(f'{original_url}: {detail}')
-            steps.append({"action": "extract", "status": "failed", "detail": f'{original_url}: {detail}'})
-            continue
-        text = " ".join(page.get("text", "").split())
-        page_title = page.get("title") or item.get("title", "Untitled")
-        # Validate both the extracted page and the search-result title/snippet.
-        # Some sites expose a generic/short HTML shell while the search result
-        # itself has a strong topic match; do not discard that source blindly.
-        page_relevant = agent_page_is_relevant(search_query, page_title, text)
-        result_relevant = agent_page_is_relevant(
-            search_query, item.get("title", ""), item.get("snippet", "")
-        )
-        if not is_direct_url and not (page_relevant or result_relevant):
-            detail = f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই, উৎস বাদ: {page_title}'
-            steps.append({"action": "extract", "status": "skipped", "detail": detail})
-            continue
-        findings.append({
-            "title": page_title,
-            "url": page.get("url", original_url),
-            "source": item.get("source", "Direct URL"),
-            "snippet": text[:1800] or item.get("snippet", ""),
-        })
-        steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {page.get("title") or original_url}'})
+        if isinstance(last_error, HTTPException):
+            reason = str(last_error.detail)
+        elif last_error is not None:
+            reason = type(last_error).__name__
+        else:
+            reason = "UnknownError"
+        return {"kind": "failed", "url": original_url, "reason": reason}
+
+    read_results: dict[int, dict[str, Any]] = {}
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futures = {
+            executor.submit(read_candidate, item): index
+            for index, item in enumerate(unique_candidates)
+        }
+        for future in as_completed(futures):
+            index = futures[future]
+            try:
+                read_results[index] = future.result()
+            except Exception as exc:
+                read_results[index] = {
+                    "kind": "failed",
+                    "url": unique_candidates[index].get("url", ""),
+                    "reason": type(exc).__name__,
+                }
+
+    # Preserve ranked candidate order in the report, not network completion order.
+    for index in sorted(read_results):
+        result = read_results[index]
+        if result["kind"] == "failed":
+            errors.append(f'{result["url"]}: {result["reason"]}')
+            steps.append({"action": "extract", "status": "failed", "detail": f'{result["url"]}: {result["reason"]}'})
+        elif result["kind"] == "skipped":
+            steps.append({"action": "extract", "status": "skipped", "detail": f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই, উৎস বাদ: {result["title"]}'})
+        else:
+            item = result["item"]
+            page = result["page"]
+            findings.append({
+                "title": result["title"],
+                "url": page.get("url", result["url"]),
+                "source": item.get("source", "Direct URL"),
+                "snippet": result["text"][:1800] or item.get("snippet", ""),
+            })
+            steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
+            if len(findings) >= 3:
+                break
 
     if not findings:
         return {
