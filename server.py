@@ -374,11 +374,24 @@ def agent_page_is_relevant(query: str, title: str, text: str) -> bool:
     return title_hits >= 2 or (title_hits >= 1 and body_hits >= 2) or body_hits >= 5
 
 
-def agent_run_status(findings_count: int, error_count: int) -> str:
-    """A full three-source collection succeeds even if surplus candidates fail."""
+def agent_target_page_count(task: str, direct_url: bool = False) -> int:
+    """Choose a bounded page budget from the task; explicit counts take priority."""
+    if direct_url:
+        return 1
+    normalized = task.translate(str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")).lower()
+    match = re.search(r"(?:সর্বোচ্চ|কমপক্ষে|অন্তত|read|pages?|sources?)\s*(\d{1,2})|\b(\d{1,2})\s*(?:টি|টা|pages?|sources?)", normalized)
+    if match:
+        value = next((group for group in match.groups() if group), "5")
+        return max(1, min(int(value), 12))
+    research_terms = ("বিস্তারিত", "গবেষণা", "তুলনা", "বিশ্লেষণ", "গভীরভাবে", "comprehensive", "research", "compare", "comparison", "analyze", "analysis", "in-depth", "deep dive")
+    return 8 if any(term in normalized for term in research_terms) else 5
+
+
+def agent_run_status(findings_count: int, error_count: int, target_count: int = 5) -> str:
+    """Judge completion against the task's chosen page budget, not a fixed three."""
     if findings_count <= 0:
         return "failed"
-    if findings_count >= 3 or error_count == 0:
+    if findings_count >= target_count or error_count == 0:
         return "completed"
     return "partial"
 
@@ -526,6 +539,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
     search_query = agent_search_query(task)
+    target_pages = agent_target_page_count(task, is_direct_url)
     steps: list[dict[str, str]] = []
     findings: list[dict[str, str]] = []
     errors: list[str] = []
@@ -552,10 +566,10 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
             # validate the actual page content after extraction.
             positive_candidates = [row for row in ranked_candidates if row[0] > 0]
             if positive_candidates:
-                candidates = [row[2] for row in positive_candidates[:10]]
+                candidates = [row[2] for row in positive_candidates[:20]]
             else:
-                candidates = [row[2] for row in ranked_candidates[:8]]
-            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল যাচাই; {len(candidates)}টি উৎস পেজে যাচাইয়ের জন্য বাছাই; সর্বোচ্চ ৩টি সফল পেজ সংগ্রহ করা হবে'})
+                candidates = [row[2] for row in ranked_candidates[:20]]
+            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল যাচাই; {len(candidates)}টি উৎস পেজে যাচাইয়ের জন্য বাছাই; লক্ষ্য {target_pages}টি প্রাসঙ্গিক পেজ'})
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
@@ -569,7 +583,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         if url_key and url_key not in seen_candidate_urls:
             seen_candidate_urls.add(url_key)
             unique_candidates.append(item)
-        if len(unique_candidates) >= 8:
+        if len(unique_candidates) >= 20:
             break
 
     def read_candidate(item: dict[str, str]) -> dict[str, Any]:
@@ -640,12 +654,12 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
                 "snippet": result["text"][:1800] or item.get("snippet", ""),
             })
             steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
-            if len(findings) >= 3:
+            if len(findings) >= target_pages:
                 break
 
     if not findings:
         return {
-            "task": task, "planner": "SLN Rule Agent v0.2", "status": agent_run_status(0, len(errors)),
+            "task": task, "planner": "SLN Rule Agent v0.2", "status": agent_run_status(0, len(errors), target_pages),
             "steps": steps, "findings": [], "errors": errors,
             "note": "কোনো ওয়েবপেজ পড়া যায়নি। এটি read-only HTML agent; JavaScript চালায় না।"
         }
@@ -653,7 +667,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     return {
         "task": task,
         "planner": "SLN Rule Agent v0.2",
-        "status": agent_run_status(len(findings), len(errors)),
+        "status": agent_run_status(len(findings), len(errors), target_pages),
         "steps": steps,
         "findings": findings,
         "errors": errors,
