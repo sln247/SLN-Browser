@@ -46,3 +46,23 @@ DuckDuckGo's public HTML results page and Bing's public RSS search feed are requ
 The overview shown above results is made from snippets returned by the sources. It is extractive and is **not** an AI-generated answer. No AI model or paid API key is currently required.
 
 This is a starter web application, not yet a full Android APK or a Chromium-based browser engine.
+
+
+## Independent Browser Agent foundation (v0.6.0-dev)
+
+SLN now includes its own lightweight HTML browser engine in `browser_engine.py`. It uses an isolated HTTP session per browser session and supports:
+- Navigate to public HTTP/HTTPS HTML pages
+- Extract page title, readable text, links and basic HTML forms
+- Follow an extracted link by its index
+- Submit basic GET/POST HTML forms with supplied field values
+- A first transparent, rule-based task planner at `POST /api/agent/plan`
+
+New endpoints:
+- `POST /api/browser/navigate` — JSON: `{"url":"https://example.com"}`
+- `POST /api/browser/click` — JSON: `{"session_id":"...","index":0}`
+- `POST /api/browser/submit-form` — JSON: `{"session_id":"...","index":0,"fields":{"q":"hello"}}`
+- `POST /api/agent/plan` — JSON: `{"task":"Open https://example.com and inspect the page"}`
+
+**Important limitations:** this is an HTTP/HTML engine, not a full graphical browser. It does not execute page JavaScript, render pixels, scroll a viewport, or interact with JavaScript-only controls. The planner is rule-based and does not yet autonomously execute a multi-step plan or use an LLM. Private/local network destinations are blocked. Browser sessions are in-memory and are lost when the server restarts.
+
+TinyFish is not used and no TinyFish account/API key is required.
