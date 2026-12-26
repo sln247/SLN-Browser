@@ -569,7 +569,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
                 candidates = [row[2] for row in positive_candidates[:20]]
             else:
                 candidates = [row[2] for row in ranked_candidates[:20]]
-            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল যাচাই; {len(candidates)}টি উৎস পেজে যাচাইয়ের জন্য বাছাই; লক্ষ্য {target_pages}টি প্রাসঙ্গিক পেজ'})
+            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি সার্চ ফলাফল পাওয়া গেছে; ডুপ্লিকেট ও প্রাসঙ্গিকতা যাচাই করে সর্বোচ্চ {min(12, max(target_pages * 2, target_pages))}টি উৎস বিবেচনা; লক্ষ্য {target_pages}টি প্রাসঙ্গিক পেজ'})
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
