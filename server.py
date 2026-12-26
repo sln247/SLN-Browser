@@ -1583,6 +1583,39 @@ def agent_cancel(run_id: str) -> dict[str, str]:
     return {"run_id": run_id, "status": "cancelling"}
 
 
+@app.post("/api/agent/history/{run_id}/approval")
+def agent_approval(
+    run_id: str,
+    payload: AgentApprovalRequest,
+) -> dict[str, str]:
+    """Approve or reject the exact pending form action for one active run."""
+    record = read_run(run_id)
+    if record is None:
+        raise HTTPException(404, "এই Agent run পাওয়া যায়নি।")
+    if record["status"] != "running":
+        raise HTTPException(409, "এই Agent run আর চলমান নেই।")
+    with _AGENT_CANCEL_LOCK:
+        pending = _AGENT_PENDING_ACTIONS.get(run_id)
+        approval_event = _AGENT_APPROVAL_EVENTS.get(run_id)
+        cancel_event = _AGENT_CANCEL_EVENTS.get(run_id)
+        if pending is None or approval_event is None:
+            raise HTTPException(409, "কোনো form approval এখন অপেক্ষমাণ নেই।")
+        if pending.get("request_id") != payload.request_id:
+            raise HTTPException(409, "এই approval request আর সক্রিয় নেই।")
+        if cancel_event is None or cancel_event.is_set():
+            raise HTTPException(409, "Agent run বাতিল হচ্ছে; form submit করা যাবে না।")
+        if _AGENT_APPROVAL_DECISIONS.get(run_id) is not None:
+            raise HTTPException(409, "এই approval request-এর সিদ্ধান্ত ইতিমধ্যে দেওয়া হয়েছে।")
+        approved = payload.decision == "approve"
+        _AGENT_APPROVAL_DECISIONS[run_id] = approved
+        approval_event.set()
+    return {
+        "run_id": run_id,
+        "request_id": payload.request_id,
+        "status": "approved" if approved else "rejected",
+    }
+
+
 @app.post("/api/agent/run")
 def agent_run(payload: AgentPlanRequest, request: Request) -> dict[str, Any]:
     if payload.browser_engine == "playwright_cdp":
