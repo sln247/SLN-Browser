@@ -495,7 +495,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
                     task, candidate.get("title", ""),
                     candidate.get("snippet", ""),
                 )
-                if score > 0:
+                if score >= 3:
                     ranked_candidates.append((score, position, candidate))
             ranked_candidates.sort(key=lambda row: (-row[0], row[1]))
             candidates = [row[2] for row in ranked_candidates]
@@ -535,9 +535,8 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         text = " ".join(page.get("text", "").split())
         page_title = page.get("title") or item.get("title", "Untitled")
         content_score = agent_relevance_score(task, page_title, text)
-        if content_score <= 0:
-            detail = f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই: {page_title}'
-            errors.append(f'{original_url}: {detail}')
+        if content_score < 3:
+            detail = f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই, উৎস বাদ: {page_title}'
             steps.append({"action": "extract", "status": "skipped", "detail": detail})
             continue
         findings.append({
