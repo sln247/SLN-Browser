@@ -46,6 +46,8 @@ class AgentRouteTests(unittest.TestCase):
         self.assertIsInstance(background.tasks[0].args[2], threading.Event)
         with server._AGENT_CANCEL_LOCK:
             server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+            server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+            server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
 
     def test_background_worker_persists_terminal_result(self):
         from unittest.mock import patch
@@ -54,8 +56,11 @@ class AgentRouteTests(unittest.TestCase):
         import threading
         result = {"status": "completed", "steps": [], "findings": []}
         cancel_event = threading.Event()
+        approval_event = threading.Event()
         with server._AGENT_CANCEL_LOCK:
             server._AGENT_CANCEL_EVENTS["run-123"] = cancel_event
+            server._AGENT_APPROVAL_EVENTS["run-123"] = approval_event
+            server._AGENT_APPROVAL_DECISIONS["run-123"] = None
         with patch("server._agent_run_execute", return_value=result) as execute:
             with patch("server.finish_run") as finish:
                 server._execute_agent_background("run-123", payload, cancel_event)
@@ -66,6 +71,8 @@ class AgentRouteTests(unittest.TestCase):
         finish.assert_called_once_with("run-123", "completed", result)
         with server._AGENT_CANCEL_LOCK:
             self.assertNotIn("run-123", server._AGENT_CANCEL_EVENTS)
+            self.assertNotIn("run-123", server._AGENT_APPROVAL_EVENTS)
+            self.assertNotIn("run-123", server._AGENT_APPROVAL_DECISIONS)
 
     def test_background_worker_records_safe_failure(self):
         from fastapi import HTTPException
@@ -148,6 +155,8 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(background.tasks[0].args[3], [finding])
         with server._AGENT_CANCEL_LOCK:
             server._AGENT_CANCEL_EVENTS.pop(new_id, None)
+            server._AGENT_APPROVAL_EVENTS.pop(new_id, None)
+            server._AGENT_APPROVAL_DECISIONS.pop(new_id, None)
 
     def test_agent_resume_rejects_completed_run(self):
         from fastapi import BackgroundTasks, HTTPException
