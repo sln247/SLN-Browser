@@ -143,11 +143,25 @@ class BrowserSession:
             response = self.http.post(action, data=data, timeout=(8, 18), allow_redirects=False)
         else:
             response = self.http.get(action, params=data, timeout=(8, 18), allow_redirects=False)
-        response.close()
         if response.is_redirect or response.is_permanent_redirect:
-            return self.open(urljoin(action, response.headers.get("location", "")))
+            location = response.headers.get("location")
+            response.close()
+            if not location:
+                raise HTTPException(502, "ফর্ম জমার redirect ঠিকানা পাওয়া যায়নি।")
+            return self.open(urljoin(action, location))
         response.raise_for_status()
-        return self.open(action)
+        raw = response.content
+        content_type = response.headers.get("content-type", "")
+        final_url = response.url
+        encoding = response.encoding or "utf-8"
+        response.close()
+        if "html" not in content_type.lower() and b"<html" not in raw[:2048].lower():
+            raise HTTPException(415, "ফর্মের উত্তরটি HTML পেজ নয়।")
+        self.url = validate_public_url(final_url)
+        self.html = raw[:MAX_HTML_BYTES].decode(encoding, errors="replace")
+        self.soup = BeautifulSoup(self.html, "html.parser")
+        self.title = self.soup.title.get_text(" ", strip=True) if self.soup.title else self.url
+        return self.snapshot()
 
 
 def get_session(session_id: str | None = None) -> BrowserSession:
