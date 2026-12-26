@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="SLN Browser — সহজ বাংলা ও ইংরেজি ওয়েব সার্চ।">
+  <title>SLN Browser</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b1220; --panel:#111c2e; --muted:#9aabc2; --line:#26364d; --accent:#42d3a5; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:radial-gradient(ellipse at top,#1a2b43 0,#0b1220 55%); color:#f4f7fb; font:16px system-ui,-apple-system,"Noto Sans Bengali",sans-serif; }
+    main { width:min(760px,100%); margin:auto; padding:52px 20px 36px; }
+    header { text-align:center; margin:28px 0 34px; }
+    .logo { display:inline-grid; place-items:center; width:58px; height:58px; border-radius:18px; background:var(--accent); color:#08251e; font-size:27px; font-weight:900; box-shadow:0 10px 35px #42d3a533; }
+    h1 { margin:16px 0 6px; font-size:clamp(30px,7vw,44px); letter-spacing:-1.5px; }
+    .sub { color:var(--muted); margin:0; }
+    form { display:flex; gap:9px; padding:8px; border:1px solid var(--line); border-radius:18px; background:#111c2eee; box-shadow:0 16px 45px #0004; }
+    input { min-width:0; flex:1; border:0; outline:0; background:transparent; color:white; padding:12px; font:inherit; }
+    button { border:0; border-radius:12px; background:var(--accent); color:#08251e; padding:0 20px; font:700 15px inherit; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:wait; }
+    #status { min-height:28px; color:var(--muted); margin:22px 4px 10px; }
+    .result { display:block; margin:12px 0; padding:17px 18px; border:1px solid var(--line); border-radius:15px; background:#111c2e; color:inherit; text-decoration:none; }
+    .result:hover { border-color:var(--accent); }
+    .result strong { display:block; color:#8be8ca; font-size:17px; margin-bottom:7px; overflow-wrap:anywhere; }
+    .result small { color:#8da2bd; display:block; margin-bottom:8px; overflow-wrap:anywhere; }
+    .result p { color:#d1dae7; margin:0; line-height:1.55; }
+    footer { text-align:center; color:#71839b; font-size:13px; margin-top:42px; }
+    @media(max-width:480px) { main{padding:28px 15px} header{margin:26px 0} form{gap:4px} button{padding:0 14px} }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="logo" aria-hidden="true">S</div>
+      <h1>SLN Browser</h1>
+      <p class="sub">আপনার সহজ বাংলা ও ইংরেজি ওয়েব সার্চ</p>
+    </header>
+
+    <form id="searchForm">
+      <input id="query" type="search" placeholder="কী খুঁজতে চান? / Search the web..." autocomplete="off" required maxlength="300">
+      <button id="searchButton" type="submit">খুঁজুন</button>
+    </form>
+
+    <div id="status" role="status" aria-live="polite">ওয়েবে খুঁজতে উপরের বক্সে লিখুন।</div>
+    <section id="results" aria-label="Search results"></section>
+    <footer>SLN Browser · Starter version 0.1.0</footer>
+  </main>
+
+  <script>
+    const form = document.getElementById("searchForm");
+    const input = document.getElementById("query");
+    const button = document.getElementById("searchButton");
+    const statusBox = document.getElementById("status");
+    const resultsBox = document.getElementById("results");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const q = input.value.trim();
+      if (!q) return;
+      button.disabled = true;
+      statusBox.textContent = "খোঁজা হচ্ছে… / Searching…";
+      resultsBox.replaceChildren();
+
+      try {
+        const response = await fetch("/api/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ q, limit: 10 })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Search failed");
+        statusBox.textContent = data.total_results + "টি ফলাফল পাওয়া গেছে।";
+        for (const item of data.results) {
+          const link = document.createElement("a");
+          link.className = "result";
+          link.href = item.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+
+          const title = document.createElement("strong");
+          title.textContent = item.title;
+          const url = document.createElement("small");
+          url.textContent = item.url;
+          const snippet = document.createElement("p");
+          snippet.textContent = item.snippet;
+          link.append(title, url, snippet);
+          resultsBox.append(link);
+        }
+      } catch (error) {
+        statusBox.textContent = "দুঃখিত: " + error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
