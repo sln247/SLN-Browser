@@ -63,7 +63,7 @@ New endpoints:
 - `POST /api/browser/submit-form` — JSON: `{"session_id":"...","index":0,"fields":{"q":"hello"}}`
 - `DELETE /api/browser/session/{session_id}` — explicitly close a session and release its HTTP connection pool; the oldest session is also closed when the 30-session capacity is exceeded.
 - `POST /api/agent/plan` — JSON: `{"task":"Open https://example.com and inspect the page"}`
-- `POST /api/agent/run` — JSON: `{"task":"Research a topic or open https://example.com"}`; searches when no URL is supplied, then reads up to 3 public HTML pages and returns extracted source snippets and step status.
+- `POST /api/agent/run` — JSON: `{"task":"Research a topic or open https://example.com"}`; searches when no URL is supplied, then reads a bounded set of public pages through the selected SLN browser engine and returns extracted source snippets and step status.
 
 **Important limitations:** this is an HTTP/HTML engine, not a full graphical browser. It does not execute page JavaScript, render pixels, scroll a viewport, or interact with JavaScript-only controls. The first bounded Agent runner can execute a limited read-only sequence: search (when no URL is supplied), open up to three public HTML pages, extract text, and return source URLs plus step status. It is rule-based, not LLM-driven; it does not execute JavaScript, log in, submit forms, or perform actions that modify websites. Private/local network destinations are blocked. Browser sessions are in-memory and are lost when the server restarts.
 
@@ -164,6 +164,11 @@ Interactive control endpoints accept direct localhost clients only. Do not expos
 
 Playwright's CDP connection supports Chromium-based browsers. It is lower-fidelity than Playwright's native browser protocol. Android Chrome control through ADB is a separate experimental route and has **not** been verified by SLN on a real Android/Termux device. The default SLN HTTP browser remains available without installing Playwright or Chromium. The Browser workspace and AI Agent can both select this backend when it is configured. The Agent reuses its bounded open_page/open_pages/click_link/scroll_page tools through Playwright, in read-only mode; it does not type into forms, submit forms or mutate websites. Browser sessions are closed after each Agent run. This path is covered by mocked CI tests but has not yet been live-tested against Chromium or Android Chrome.
 
+
+## Architecture and source audit
+
+- [TinyFish product/API research and implementation roadmap](TINYFISH_RESEARCH_AND_ROADMAP.md)
+- [Open-source source-code and license audit](OPEN_SOURCE_CODE_AUDIT.md)
 
 ## Optional TinyFish TinyAgent integration
 
