@@ -80,9 +80,12 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
                 backend.fill_interactive(session_id, "#query", "SLN Browser smoke"),
                 timeout=20,
             )
+            async def read_input_value():
+                session = backend._get_session(session_id)
+                return await session.page.locator("#query").input_value()
+
             input_value = backend.run_browser_coroutine(
-                backend._get_session(session_id).page.locator("#query").input_value(),
-                timeout=10,
+                read_input_value(), timeout=10
             )
             self.assertEqual(input_value, "SLN Browser smoke")
 
@@ -109,9 +112,12 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
             backend.run_browser_coroutine(
                 backend.scroll_interactive(session_id, 1200), timeout=20
             )
+            async def read_scroll_position():
+                session = backend._get_session(session_id)
+                return await session.page.evaluate("window.scrollY")
+
             scroll_y = backend.run_browser_coroutine(
-                backend._get_session(session_id).page.evaluate("window.scrollY"),
-                timeout=10,
+                read_scroll_position(), timeout=10
             )
             self.assertGreater(scroll_y, 0)
 
