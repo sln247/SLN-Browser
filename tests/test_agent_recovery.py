@@ -59,7 +59,7 @@ class AgentRecoveryTests(unittest.TestCase):
             mocked_session.return_value.open.side_effect = open_page
             result = _agent_run_execute(AgentPlanRequest(task="Retrospective Cohort Study"))
 
-        self.assertEqual(len(result["findings"]), 3)
+        self.assertEqual(len(result["findings"]), 3, result)
         self.assertEqual(mocked_search.call_count, 3)
         self.assertTrue(any(step["action"] == "search_retry" for step in result["steps"]))
 
