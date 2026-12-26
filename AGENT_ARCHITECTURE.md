@@ -2,11 +2,11 @@
 
 ## Purpose
 
-Build an independent, mobile-first autonomous web agent for SLN Browser. TinyFish is a reference for workflow design only. SLN must not call TinyFish APIs, use its SDK/CLI/MCP server, or require a TinyFish account.
+Build a mobile-first autonomous web agent for SLN Browser. The default local search/HTTP browser remains independent and does not require a TinyFish account. An optional server-side TinyFish TinyAgent adapter is available for JavaScript-capable cloud browser execution when the user configures their own API key.
 
 ## Reference review and licensing
 
-The public repository `tinyfish-io/tinyfish-cookbook` was inspected. Its root LICENSE is MIT (Copyright 2026 TinyFish). The cookbook README describes a layered workflow: Search, Fetch, Agent, Browser. The Research Sentry example demonstrates parallel source collection, aggregation/deduplication, progress streaming, and typed errors, but its implementation calls TinyFish services. Those service calls and TinyFish-specific SDK integrations are not part of SLN's implementation.
+The public repository `tinyfish-io/tinyfish-cookbook` was inspected. Its root LICENSE is MIT (Copyright 2026 TinyFish). The cookbook README describes a layered workflow: Search, Fetch, Agent, Browser. The Research Sentry example demonstrates parallel source collection, aggregation/deduplication, progress streaming, and typed errors. SLN independently implements those patterns and separately integrates the official TinyAgent API through a small server-side REST adapter; it does not copy TinyFish-specific cookbook code or require its SDK.
 
 If code is copied from the MIT-licensed cookbook in the future, retain the required copyright and license notice with the copied portions. Prefer independently implementing the general patterns described here.
 
@@ -72,7 +72,7 @@ User task
 
 ## Current baseline and known gaps
 
-The current repository has a FastAPI search endpoint, a requests/BeautifulSoup HTML browser, and a rule-based agent that reads at most three pages. It does not yet execute JavaScript, render a graphical browser, use an LLM planner, or reliably produce an evidence-grounded answer. Search provider responses and browser session management still need hardening; DNS rebinding is not fully mitigated. No automated test suite is currently present.
+The current repository has a FastAPI search endpoint, a requests/BeautifulSoup local HTML browser, a bounded OpenAI/Gemini Hybrid AI Planner, and an optional TinyFish cloud browser adapter for JavaScript-capable tasks. The local HTTP browser still does not execute JavaScript or render a graphical browser. Search provider responses and browser session management still need hardening; DNS rebinding is not fully mitigated. Automated unit tests cover the current modules, but live provider credentials and Android/Termux runtime still need user-side verification.
 
 ## Acceptance tests
 

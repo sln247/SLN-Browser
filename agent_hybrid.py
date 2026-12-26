@@ -11,6 +11,8 @@ from typing import Any, Callable
 
 import requests
 
+from ai_provider import provider_api_key, provider_model, selected_ai_provider
+
 MAX_TURNS = 4
 MAX_TOOL_CALLS = 6
 MAX_PAGES = 4
@@ -18,8 +20,6 @@ MAX_EVIDENCE_CHARS = 14_000
 MAX_TASK_CHARS = 1_000
 MAX_QUERY_CHARS = 300
 MAX_FINAL_CHARS = 8_000
-DEFAULT_MODEL = "gpt-6.3-astra"
-
 TOOLS = [
     {
         "type": "function",
@@ -75,7 +75,7 @@ INSTRUCTIONS = (
 
 
 def hybrid_ai_enabled() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY", "").strip())
+    return selected_ai_provider() is not None
 
 
 def run_hybrid_agent(
@@ -84,13 +84,20 @@ def run_hybrid_agent(
     open_fn: Callable[[str], dict[str, Any]],
 ) -> dict[str, Any] | None:
     """Run a small model-directed tool loop; None means deterministic fallback."""
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    model = os.getenv("OPENAI_MODEL", DEFAULT_MODEL).strip()
+    provider = selected_ai_provider()
+    if provider is None:
+        return None
+    api_key = provider_api_key(provider)
+    model = provider_model(provider)
     clean_task = task.strip()[:MAX_TASK_CHARS]
     if not api_key or not model or not clean_task:
         return None
 
-    input_items: list[Any] = [{"role": "user", "content": clean_task}]
+    input_items: list[Any] = (
+        [{"type": "user_input", "content": [{"type": "text", "text": clean_task}]}]
+        if provider == "gemini"
+        else [{"role": "user", "content": clean_task}]
+    )
     findings: list[dict[str, str]] = []
     steps: list[dict[str, str]] = []
     seen_urls: set[str] = set()
@@ -101,44 +108,92 @@ def run_hybrid_agent(
 
     for turn in range(MAX_TURNS):
         try:
-            response = requests.post(
-                "https://api.openai.com/v1/responses",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "instructions": INSTRUCTIONS,
-                    "input": input_items,
-                    "tools": TOOLS,
-                    "tool_choice": "auto",
-                    "max_output_tokens": 1400,
-                    "store": False,
-                },
-                timeout=(8, 35),
-            )
-            response.raise_for_status()
-            payload = response.json()
-            output_items = payload.get("output", [])
-            if not isinstance(output_items, list):
-                return None
-        except (requests.RequestException, ValueError, TypeError):
+            if provider == "openai":
+                response = requests.post(
+                    "https://api.openai.com/v1/responses",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "instructions": INSTRUCTIONS,
+                        "input": input_items,
+                        "tools": TOOLS,
+                        "tool_choice": "auto",
+                        "max_output_tokens": 1400,
+                        "store": False,
+                    },
+                    timeout=(8, 35),
+                )
+                response.raise_for_status()
+                payload = response.json()
+                output_items = payload.get("output", [])
+                if not isinstance(output_items, list):
+                    return None
+                calls = [
+                    item for item in output_items
+                    if isinstance(item, dict) and item.get("type") == "function_call"
+                ]
+            else:
+                declarations = [{
+                    "type": "function",
+                    "name": tool["name"],
+                    "description": tool["description"],
+                    "parameters": {
+                        key: value for key, value in tool["parameters"].items()
+                        if key != "additionalProperties"
+                    },
+                } for tool in TOOLS]
+                response = requests.post(
+                    "https://generativelanguage.googleapis.com/v1beta/interactions",
+                    headers={
+                        "x-goog-api-key": api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "store": False,
+                        "system_instruction": INSTRUCTIONS,
+                        "input": input_items,
+                        "tools": declarations,
+                        "tool_choice": "auto",
+                        "max_output_tokens": 1400,
+                    },
+                    timeout=(8, 35),
+                )
+                response.raise_for_status()
+                payload = response.json()
+                output_items = payload.get("steps", [])
+                if not isinstance(output_items, list):
+                    return None
+                calls = [
+                    item for item in output_items
+                    if isinstance(item, dict) and item.get("type") == "function_call"
+                ]
+        except (requests.RequestException, ValueError, TypeError, AttributeError):
             return None
 
-        calls = [item for item in output_items if isinstance(item, dict) and item.get("type") == "function_call"]
         if not calls:
-            parts = []
-            for item in output_items:
-                if item.get("type") != "message":
-                    continue
-                for part in item.get("content", []):
-                    if part.get("type") == "output_text" and isinstance(part.get("text"), str):
-                        parts.append(part["text"])
-            final_answer = "\n".join(parts).strip()[:MAX_FINAL_CHARS]
+            if provider == "openai":
+                parts = []
+                for item in output_items:
+                    if item.get("type") != "message":
+                        continue
+                    for part in item.get("content", []):
+                        if part.get("type") == "output_text" and isinstance(part.get("text"), str):
+                            parts.append(part["text"])
+                final_answer = "\n".join(parts).strip()[:MAX_FINAL_CHARS]
+            else:
+                final_answer = str(payload.get("output_text", "") or "").strip()[:MAX_FINAL_CHARS]
+                if not final_answer:
+                    final_answer = "\n".join(
+                        str(item.get("text", "")) for item in output_items
+                        if item.get("type") == "text" and item.get("text")
+                    ).strip()[:MAX_FINAL_CHARS]
             break
 
-        # Stateless Responses API continuation: replay every output item before tool outputs.
+        # Replay the model's complete output before sending function results.
         input_items.extend(output_items)
         for call in calls:
             if tool_calls >= MAX_TOOL_CALLS:
@@ -147,7 +202,8 @@ def run_hybrid_agent(
                 tool_calls += 1
                 name = call.get("name")
                 try:
-                    args = json.loads(call.get("arguments", "{}"))
+                    raw_arguments = call.get("arguments", "{}")
+                    args = raw_arguments if isinstance(raw_arguments, dict) else json.loads(raw_arguments)
                     if not isinstance(args, dict):
                         raise ValueError("Arguments must be an object.")
                     if name == "search_web":
@@ -261,11 +317,22 @@ def run_hybrid_agent(
                     result = {"ok": False, "error": str(reason)[:240]}
                     steps.append({"action": str(name or "unknown"), "status": "failed", "detail": str(reason)[:240]})
 
-            input_items.append({
-                "type": "function_call_output",
-                "call_id": str(call.get("call_id", "")),
-                "output": json.dumps(result, ensure_ascii=False),
-            })
+            if provider == "openai":
+                input_items.append({
+                    "type": "function_call_output",
+                    "call_id": str(call.get("call_id", "")),
+                    "output": json.dumps(result, ensure_ascii=False),
+                })
+            else:
+                input_items.append({
+                    "type": "function_result",
+                    "name": str(call.get("name", "")),
+                    "call_id": str(call.get("id", call.get("call_id", ""))),
+                    "result": [{
+                        "type": "text",
+                        "text": json.dumps(result, ensure_ascii=False),
+                    }],
+                })
         if tool_calls >= MAX_TOOL_CALLS:
             # Give the model one final opportunity to summarize the bounded evidence.
             continue
@@ -276,8 +343,9 @@ def run_hybrid_agent(
         "answer": final_answer,
         "findings": findings[:MAX_PAGES],
         "steps": steps,
-        "planner": "SLN Hybrid AI Planner v1",
+        "planner": "SLN Hybrid AI Planner v1" + (" · Gemini" if provider == "gemini" else ""),
         "agent_mode": "hybrid_ai",
+        "provider": provider,
         "limits": {
             "max_turns": MAX_TURNS,
             "max_tool_calls": MAX_TOOL_CALLS,

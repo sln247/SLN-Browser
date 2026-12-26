@@ -58,5 +58,33 @@ class OptionalAgentTests(unittest.TestCase):
         self.assertIsNone(answer)
 
 
+
+    def test_gemini_generate_content_synthesis(self):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "candidates": [{
+                "content": {"parts": [{"text": "Gemini-উৎসভিত্তিক উত্তর"}]}
+            }]
+        }
+        with patch.dict(os.environ, {
+            "SLN_AI_PROVIDER": "gemini",
+            "GEMINI_API_KEY": "gemini-test-key",
+        }, clear=True):
+            with patch.object(agent_ai.requests, "post", return_value=response) as post:
+                answer = agent_ai.synthesize_findings(
+                    "বাংলাদেশ সম্পর্কে জানাও",
+                    [{"title": "Source", "url": "https://example.com", "snippet": "প্রমাণিত তথ্য"}],
+                )
+
+        self.assertEqual(answer, "Gemini-উৎসভিত্তিক উত্তর")
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        )
+        self.assertEqual(post.call_args.kwargs["headers"]["x-goog-api-key"], "gemini-test-key")
+        self.assertEqual(post.call_args.kwargs["json"]["generationConfig"]["maxOutputTokens"], 1800)
+
+
 if __name__ == "__main__":
     unittest.main()
