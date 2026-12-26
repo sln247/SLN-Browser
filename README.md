@@ -79,3 +79,8 @@ Agent runs are now recorded in a local SQLite database using Python's standard l
 - Set `SLN_AGENT_DB` to choose a database path; the default is `sln_agent.sqlite3`.
 
 This adds durable run history, not yet resumable execution or long-term semantic memory. The current Agent remains rule-based and read-only. Run tests with `python -m unittest discover -s tests -v`.
+
+
+## Agent document extraction
+
+The read-only browser can extract text from public HTML, PDF, and DOCX URLs. PDF downloads are limited to 8 MB and the first 30 pages; extracted output is capped at 18,000 characters. DOCX archive entries and expanded size are bounded. Scanned PDFs need OCR, and sites returning HTTP 403 remain inaccessible. Search candidates must match at least two distinct topic terms (or the single term for a one-word query) including a title match.
