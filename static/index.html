@@ -527,9 +527,9 @@
           runSteps.append(stepHeading);
 
           const showEvent = frame => {
-            const dataLines = frame.split(/\\r?\\n/).filter(line => line.startsWith("data:"));
+            const dataLines = frame.split(/\r?\n/).filter(line => line.startsWith("data:"));
             if (!dataLines.length) return;
-            const eventData = dataLines.map(line => line.slice(5).trimStart()).join("\\n");
+            const eventData = dataLines.map(line => line.slice(5).trimStart()).join("\n");
             const cloudEvent = JSON.parse(eventData);
             if (cloudEvent.type === "ERROR") {
               streamError = cloudEvent.message || "TinyFish automation ব্যর্থ হয়েছে।";
@@ -551,7 +551,7 @@
           while (true) {
             const chunk = await reader.read();
             buffer += decoder.decode(chunk.value || new Uint8Array(), {stream:!chunk.done});
-            const frames = buffer.split(/\\r?\\n\\r?\\n/);
+            const frames = buffer.split(/\r?\n\r?\n/);
             buffer = frames.pop() || "";
             for (const frame of frames) showEvent(frame);
             if (chunk.done) break;
