@@ -87,28 +87,34 @@ This adds durable run history, not yet resumable execution or long-term semantic
 The read-only browser can extract text from public HTML, PDF, and DOCX URLs. PDF downloads are limited to 8 MB and the first 30 pages; extracted output is capped at 18,000 characters. DOCX archive entries and expanded size are bounded. Scanned PDFs need OCR, and sites returning HTTP 403 remain inaccessible. Search candidates must match at least two distinct topic terms (or the single term for a one-word query) including a title match.
 
 
-## Optional OpenAI Agents SDK integration
+## Optional AI provider integrations
 
-SLN keeps its HTTP search and browser engine as the execution and safety boundary. When the optional OpenAI Agents SDK is installed and `OPENAI_API_KEY` is configured on the server, the Agent can synthesize the collected page evidence into a source-grounded answer. Without the SDK or key, the existing rule-based workflow continues to work.
+SLN keeps search, page reading, tool execution and safety limits inside its own server. AI providers can help synthesize source-grounded answers and select the next read-only browser step. API keys stay on the server; no provider key is sent to the browser UI.
 
-Install the optional integration with `python -m pip install -r requirements-agent.txt`. Configure `OPENAI_API_KEY` and optionally `OPENAI_MODEL` through the server environment (the key is never sent to the browser UI). The current integration uses the SDK's Agent/Runner workflow for bounded evidence synthesis; it does not yet grant the model browser-control tools, login access, or permission to modify websites. Termux compatibility of the optional SDK has not been verified; the lightweight fallback remains available.
+### Provider selection
 
+Configure these environment variables on the server:
 
-### OpenAI API on Android / Termux
+- `SLN_AI_PROVIDER` — `auto` (default), `openai`, or `gemini`.
+- `OPENAI_API_KEY` and optional `OPENAI_MODEL` — OpenAI provider; model defaults to `gpt-6.3-astra`.
+- `GEMINI_API_KEY` and optional `GEMINI_MODEL` — Gemini provider; model defaults to `gemini-3.8-flash`.
 
-The OpenAI Agents SDK is optional. If it cannot be installed (for example, when a native `jiter` wheel is unavailable on Android), SLN Browser can use the official OpenAI Responses REST API through the already-required `requests` package.
+In `auto` mode, SLN preserves backward compatibility by preferring OpenAI when `OPENAI_API_KEY` exists, otherwise it selects Gemini when `GEMINI_API_KEY` exists. Set `SLN_AI_PROVIDER=gemini` to explicitly choose Gemini when both keys are present. If the selected provider has no key or fails, SLN uses the deterministic fallback; it does not silently send data to a different provider.
 
-Set these variables in the server environment (never in the browser frontend or repository):
+### OpenAI on Android / Termux
 
-- `OPENAI_API_KEY` — required to enable OpenAI synthesis.
-- `OPENAI_MODEL` — optional model override; defaults to `gpt-6.3-astra`.
+The OpenAI Agents SDK is optional. When it is unavailable (for example, because a native wheel cannot be installed on Android), SLN uses the official OpenAI Responses REST API through the already-required `requests` package. The request uses a bounded evidence payload, a 35-second timeout and `store: false`. Termux can therefore keep the default lightweight dependency set.
 
-The REST fallback sends only the task and bounded page evidence to `https://api.openai.com/v1/responses`, uses a 35-second request timeout, disables response storage, and falls back to the deterministic answer path on API/network errors. A working API key, model entitlement, network access, and billing are still required. The live API path must be tested with the user's own key; unit tests mock the HTTP response.
+### Gemini REST integration
+
+Gemini uses Google's official REST APIs through `requests`; no Google SDK or additional Python dependency is required. Evidence synthesis uses `generateContent`; the Hybrid AI Planner uses function calling with the same server-owned read-only tools and existing URL, page, evidence and tool-call limits. The planner uses stateless requests and does not enable server-side interaction storage. A live API call still requires a valid Google AI Studio API key, model access, network connectivity and any applicable quota/billing.
+
+Unit tests mock both providers. They verify request shape, key placement, tool-call handling and deterministic fallback, but do not claim a live provider call or Android/Termux network test.
 
 
 ## Hybrid AI Planning (experimental)
 
-When `OPENAI_API_KEY` is configured on the server, `POST /api/agent/run` can use the
+When an AI provider is configured on the server, `POST /api/agent/run` can use the
 optional Hybrid AI Planner. The model dynamically chooses between two application-owned,
 read-only tools: `search_web` (SLN's existing search endpoint) and `open_page` (SLN's
 validated HTTP Browser Engine). It can inspect tool results and choose a next step, rather
@@ -121,12 +127,7 @@ page evidence. URL validation, redirect validation, response-size limits and req
 remain enforced by the Browser Engine. The model is not allowed to log in, submit forms,
 purchase, post, delete, or modify websites. Page content is treated as untrusted evidence.
 
-The Hybrid AI path uses the official OpenAI Responses API function-calling flow through the
-already-required `requests` package; no new mandatory dependency is added. If the API is
-disabled, unavailable, or returns an unusable response, the existing deterministic Agent
-workflow runs instead. Configure `OPENAI_API_KEY` and optional `OPENAI_MODEL` only in the
-server environment. Unit tests mock API responses; a live API call and Android/Termux runtime
-have not been verified by those tests.
+The Hybrid AI path supports OpenAI Responses function calling and Gemini generateContent function calling through the already-required `requests` package; no new mandatory dependency is added. If the selected API is disabled, unavailable, or returns an unusable response, the existing deterministic Agent workflow runs instead. Configure `SLN_AI_PROVIDER`, the selected provider key, and optional model name only in the server environment. Unit tests mock API responses; live API calls and Android/Termux network execution have not been verified by those tests.
 
 ### Hybrid Agent: safe follow-link navigation
 
