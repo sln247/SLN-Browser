@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from browser_engine import close_session, get_session
 from agent_planner import build_agent_plan
+from tinyfish_agent import run_tinyfish_agent
 
 APP_VERSION = "0.7.0-dev"
 USER_AGENT = (
@@ -526,6 +527,11 @@ class AgentPlanRequest(BaseModel):
     task: str = Field(min_length=3, max_length=1000)
 
 
+class TinyFishAgentRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+    goal: str = Field(min_length=3, max_length=4000)
+
+
 @app.post("/api/browser/navigate")
 def browser_navigate(payload: BrowserNavigateRequest) -> dict[str, Any]:
     """Open a public HTML page using SLN's own lightweight HTTP browser."""
@@ -554,6 +560,12 @@ def browser_close_session(session_id: str) -> dict[str, Any]:
 def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
     """Return a transparent, bounded rule-based plan; no LLM is implied."""
     return build_agent_plan(payload.task)
+
+
+@app.post("/api/agent/tinyfish/run")
+def tinyfish_agent_run(payload: TinyFishAgentRequest) -> dict[str, Any]:
+    """Run a user-directed task through the optional TinyFish cloud agent."""
+    return run_tinyfish_agent(payload.url, payload.goal)
 
 
 def agent_needs_source_recovery(candidates: list[dict[str, str]], target_pages: int) -> bool:
