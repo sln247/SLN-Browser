@@ -134,7 +134,7 @@ class HybridPlannerTests(unittest.TestCase):
         function_call = {
             "name": "search_web",
             "id": "gemini-call-1",
-            "args": {"query": "বাংলাদেশ"},
+            "arguments": {"query": "বাংলাদেশ"},
         }
         search_response = Mock()
         search_response.raise_for_status.return_value = None
