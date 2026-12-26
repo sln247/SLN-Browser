@@ -84,3 +84,10 @@ This adds durable run history, not yet resumable execution or long-term semantic
 ## Agent document extraction
 
 The read-only browser can extract text from public HTML, PDF, and DOCX URLs. PDF downloads are limited to 8 MB and the first 30 pages; extracted output is capped at 18,000 characters. DOCX archive entries and expanded size are bounded. Scanned PDFs need OCR, and sites returning HTTP 403 remain inaccessible. Search candidates must match at least two distinct topic terms (or the single term for a one-word query) including a title match.
+
+
+## Optional OpenAI Agents SDK integration
+
+SLN keeps its HTTP search and browser engine as the execution and safety boundary. When the optional OpenAI Agents SDK is installed and `OPENAI_API_KEY` is configured on the server, the Agent can synthesize the collected page evidence into a source-grounded answer. Without the SDK or key, the existing rule-based workflow continues to work.
+
+Install the optional integration with `python -m pip install -r requirements-agent.txt`. Configure `OPENAI_API_KEY` and optionally `OPENAI_MODEL` through the server environment (the key is never sent to the browser UI). The current integration uses the SDK's Agent/Runner workflow for bounded evidence synthesis; it does not yet grant the model browser-control tools, login access, or permission to modify websites. Termux compatibility of the optional SDK has not been verified; the lightweight fallback remains available.

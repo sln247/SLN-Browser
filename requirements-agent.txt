@@ -1,0 +1,2 @@
+# Optional only; do not install on Android/Termux unless its dependencies are supported there.
+openai-agents>=0.29,<1.0

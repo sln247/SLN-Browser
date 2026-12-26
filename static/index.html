@@ -370,6 +370,17 @@
           line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
           runSteps.append(line);
         }
+        if (data.answer) {
+          const answerPanel = document.createElement("article");
+          answerPanel.className = "result";
+          const answerTitle = document.createElement("strong");
+          answerTitle.textContent = "AI-এর উৎসভিত্তিক উত্তর";
+          const answerBody = document.createElement("p");
+          answerBody.textContent = data.answer;
+          answerBody.style.whiteSpace = "pre-wrap";
+          answerPanel.append(answerTitle, answerBody);
+          runFindings.append(answerPanel);
+        }
         const findingsHeading = document.createElement("h3");
         findingsHeading.textContent = "সংগৃহীত উৎস (" + (data.findings || []).length + ")";
         runFindings.append(findingsHeading);

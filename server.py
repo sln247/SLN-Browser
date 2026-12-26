@@ -869,6 +869,11 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
             except HTTPException as exc:
                 steps.append({"action": "search_retry", "status": "failed", "detail": str(exc.detail)})
 
+    # Optional model synthesis: keep the deterministic browser workflow as fallback.
+    from agent_ai import synthesize_findings
+    ai_answer = synthesize_findings(task, findings)
+    agent_mode = "openai_agents_sdk" if ai_answer else "rule_based_fallback"
+
     if not findings:
         return {
             "task": task, "planner": "SLN Rule Agent v0.2", "status": agent_run_status(0, len(errors), target_pages),
@@ -887,8 +892,16 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
         "status": agent_run_status(len(findings), len(errors), target_pages),
         "steps": steps,
         "findings": findings,
+        "answer": ai_answer or "",
+        "agent_mode": agent_mode,
         "errors": errors,
-        "note": f"SLN নিজস্ব Search ও HTTP/HTML Browser দিয়ে {len(findings)}টি প্রাসঙ্গিক পাবলিক পেজ পড়েছে। অতিরিক্ত উৎসে {len(errors)}টি ত্রুটি হয়েছে। এটি এখনো LLM-চালিত নয়; কোনো ফর্ম জমা, লগইন বা পরিবর্তনকারী কাজ করেনি।"
+        "note": (
+            f"SLN Search ও HTTP Browser দিয়ে {len(findings)}টি প্রাসঙ্গিক পাবলিক পেজ পড়েছে। "
+            f"অতিরিক্ত উৎসে {len(errors)}টি ত্রুটি হয়েছে। "
+            + ("OpenAI Agents SDK দিয়ে উৎসভিত্তিক উত্তর তৈরি হয়েছে।" if ai_answer else
+               "OpenAI Agents SDK সক্রিয় নয়/উপলভ্য নয়; নিয়মভিত্তিক ফলাফল দেখানো হয়েছে।")
+            + " কোনো লগইন বা ওয়েবসাইট পরিবর্তনকারী কাজ করা হয়নি।"
+        )
     }
 
 
