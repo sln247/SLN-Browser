@@ -19,7 +19,7 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), patch.object(backend, "async_playwright", object()):
             status = backend.interactive_browser_status()
         self.assertFalse(status["available"])
-        self.assertIn("CDP endpoint", status["reason"])
+        self.assertIn("SLN_BROWSER_CDP_ENDPOINT", status["reason"])
 
     def test_backend_is_available_only_when_package_and_endpoint_exist(self):
         with patch.dict(
