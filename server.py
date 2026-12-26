@@ -930,6 +930,8 @@ def _agent_run_execute_inner(
         return page
 
     def click_agent_link(session_id: str, index: int) -> dict[str, Any]:
+        if session_id not in agent_sessions:
+            raise HTTPException(403, "এই Agent run-এর তৈরি নয় এমন browser session ব্যবহার করা যাবে না।")
         return browser_backend.click_link(session_id, index)
 
     def close_agent_page(page: dict[str, Any]) -> None:
@@ -946,7 +948,18 @@ def _agent_run_execute_inner(
             pass
 
     def scroll_agent_page(session_id: str, delta_y: int) -> dict[str, Any]:
+        if session_id not in agent_sessions:
+            raise HTTPException(403, "এই Agent run-এর তৈরি নয় এমন browser session ব্যবহার করা যাবে না।")
         return browser_backend.scroll_page(session_id, delta_y)
+
+    def fill_agent_field(
+        session_id: str, selector: str, text_to_fill: str
+    ) -> dict[str, Any]:
+        if payload.browser_engine != "playwright_cdp":
+            raise HTTPException(400, "SLN Local arbitrary field typing সমর্থন করে না।")
+        if session_id not in agent_sessions:
+            raise HTTPException(403, "এই Agent run-এর তৈরি নয় এমন browser session ব্যবহার করা যাবে না।")
+        return browser_backend.fill_field(session_id, selector, text_to_fill)
 
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
@@ -994,6 +1007,7 @@ def _agent_run_execute_inner(
             hybrid_open,
             click_fn=click_agent_link,
             scroll_fn=scroll_agent_page if payload.browser_engine == "playwright_cdp" else None,
+            fill_fn=fill_agent_field if payload.browser_engine == "playwright_cdp" else None,
             cancel_check=check_cancelled,
             progress_callback=progress_callback,
         )
