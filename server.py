@@ -584,6 +584,10 @@ class InteractiveBrowserNavigateRequest(BaseModel):
     url: str = Field(min_length=8, max_length=2048)
 
 
+class InteractiveBrowserSessionRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+
+
 class InteractiveBrowserClickRequest(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     selector: str | None = Field(default=None, max_length=512)
@@ -677,7 +681,7 @@ async def browser_interactive_scroll(
 
 @app.post("/api/browser/interactive/screenshot")
 async def browser_interactive_screenshot(
-    payload: BrowserClickRequest,
+    payload: InteractiveBrowserSessionRequest,
     request: Request,
 ) -> dict[str, str]:
     require_loopback_browser_client(request)
