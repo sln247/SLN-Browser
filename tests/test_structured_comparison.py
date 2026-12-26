@@ -63,6 +63,50 @@ class StructuredComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at most four"):
             build_structured_comparison({"fields": [{"name": "Price", "values": [{}] * 5}]}, self.evidence)
 
+    def test_hybrid_agent_returns_only_evidence_validated_comparison(self):
+        import os
+        from unittest.mock import Mock, patch
+        import agent_hybrid
+
+        session_id = "b" * 32
+        open_call = {
+            "type": "function_call", "name": "open_page", "call_id": "open-1",
+            "arguments": '{"url":"https://example.com/product"}',
+        }
+        compare_call = {
+            "type": "function_call", "name": "submit_comparison", "call_id": "compare-1",
+            "arguments": {
+                "fields": [{
+                    "name": "Price",
+                    "values": [{
+                        "source_url": "https://example.com/product",
+                        "value": "120 taka",
+                        "evidence": "Price: 120 taka",
+                    }],
+                }],
+            },
+        }
+        final = {"type": "message", "content": [{"type": "output_text", "text": "দাম যাচাই করা হয়েছে।"}]}
+        def response(items):
+            mocked = Mock()
+            mocked.raise_for_status.return_value = None
+            mocked.json.return_value = {"output": items}
+            return mocked
+        page = {
+            "url": "https://example.com/product", "title": "Product",
+            "text": "Product details. Price: 120 taka", "links": [], "session_id": session_id,
+        }
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                response([open_call]), response([compare_call]), response([final]),
+            ]):
+                result = agent_hybrid.run_hybrid_agent(
+                    "এই পণ্যের দাম বের করো", lambda query, limit: [], lambda url: page,
+                )
+        self.assertEqual(result["structured_comparison"][0]["status"], "consistent")
+        self.assertEqual(result["structured_comparison"][0]["values"][0]["value"], "120 taka")
+
+
 
 if __name__ == "__main__":
     unittest.main()
