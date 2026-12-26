@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.2"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -116,7 +116,7 @@ def search_bing_rss(query: str, limit: int) -> list[dict[str, str]]:
     """Read Bing's public RSS search feed; availability and markup may change."""
     response = requests.get(
         "https://www.bing.com/search",
-        params={"q": query, "format": "rss", "mkt": "en-US", "setlang": "en-US"},
+        params={"q": query, "format": "rss", "mkt": "en-US", "setlang": "en-US", "safeSearch": "Strict"},
         headers={
             "User-Agent": USER_AGENT,
             "Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.8",
@@ -160,7 +160,7 @@ def search_google_news_rss(query: str, limit: int) -> list[dict[str, str]]:
     """Fetch matching headlines from Google News public RSS."""
     response = requests.get(
         "https://news.google.com/rss/search",
-        params={"q": query, "hl": "bn", "gl": "BD", "ceid": "BD:bn"},
+        params={"q": query, "hl": "bn", "gl": "BD", "ceid": "BD:bn", "safe": "active"},
         headers={"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/xml"},
         timeout=12,
     )
@@ -181,7 +181,7 @@ def search_google_news_rss(query: str, limit: int) -> list[dict[str, str]]:
 def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
     """Last-resort topic search using Wikimedia's public MediaWiki API."""
     headers = {
-        "User-Agent": "SLNBrowser/0.4.0 (personal learning project)",
+        "User-Agent": "SLNBrowser/0.4.2 (personal learning project)",
         "Accept-Language": "bn,en;q=0.8",
     }
     last_error: Exception | None = None
@@ -271,22 +271,27 @@ def query_terms(query: str) -> list[str]:
 def filter_relevant_results(
     query: str, results: list[dict[str, str]]
 ) -> list[dict[str, str]]:
-    """Drop obvious off-topic results before display and summary generation."""
+    """Keep results on-topic and remove explicit adult-content sources."""
     terms = query_terms(query)
-    if not terms:
-        return results
-
+    adult_terms = (
+        "porn", "xxx", "xvideos", "xnxx", "xhamster", "pornhub",
+        "onlyfans", "sex video", "adult video", "nude", "nudes",
+        "hentai", "erotic", "১৮+", "অশ্লীল", "পর্ন", "নগ্ন",
+    )
     relevant = []
     for item in results:
         title = item.get("title", "").lower()
         snippet = item.get("snippet", "").lower()
         url = item.get("url", "").lower()
+        combined = f"{title} {snippet} {url}"
+        if any(term in combined for term in adult_terms):
+            continue
+
         title_hits = sum(1 for term in terms if term in title)
         text_hits = sum(1 for term in terms if term in (title + " " + snippet))
-        # At least one meaningful query term must appear in the title,
-        # or two must appear across title/snippet. This rejects unrelated
-        # generic results while allowing longer natural-language queries.
-        if title_hits >= 1 or text_hits >= 2:
+        # A result must match at least one query term in its title.
+        # For two-word queries, allow both terms in title/snippet combined.
+        if title_hits >= 1 or (len(terms) >= 2 and text_hits >= 2):
             relevant.append(item)
     return relevant
 
