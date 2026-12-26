@@ -1293,6 +1293,7 @@ def _agent_run_execute_inner(
     check_cancelled()
     from agent_ai import synthesize_findings
     ai_answer = synthesize_findings(task, findings)
+    check_cancelled()
     agent_mode = "openai_agents_sdk" if ai_answer else "rule_based_fallback"
 
     if not findings:
