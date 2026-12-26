@@ -573,23 +573,26 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
-    # Fetch independent candidate pages concurrently. Each worker receives its
-    # own browser session; a failed/blocked site cannot stall other sources.
+    # Read candidates in small waves. Stop as soon as the requested number
+    # of relevant pages is collected, rather than opening every search result.
     unique_candidates: list[dict[str, str]] = []
     seen_candidate_urls: set[str] = set()
+    candidate_budget = 1 if is_direct_url else min(12, max(target_pages * 2, target_pages))
     for item in candidates:
         url = item.get("url", "")
         url_key = normalize_url(url)
         if url_key and url_key not in seen_candidate_urls:
             seen_candidate_urls.add(url_key)
             unique_candidates.append(item)
-        if len(unique_candidates) >= 20:
+        if len(unique_candidates) >= candidate_budget:
             break
 
     def read_candidate(item: dict[str, str]) -> dict[str, Any]:
         original_url = item["url"]
-        variants = [original_url]
         parts = urlsplit(original_url)
+        if parts.path.lower().endswith(".pdf"):
+            return {"kind": "skipped", "url": original_url, "title": item.get("title", "PDF document"), "reason": "PDF সমর্থন এখনো যুক্ত হয়নি"}
+        variants = [original_url]
         if parts.hostname and parts.hostname.endswith(".m.wikipedia.org"):
             desktop_host = parts.hostname.replace(".m.wikipedia.org", ".wikipedia.org")
             variants.append(urlunsplit((parts.scheme, desktop_host, parts.path, parts.query, "")))
@@ -619,43 +622,48 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
             reason = "UnknownError"
         return {"kind": "failed", "url": original_url, "reason": reason}
 
-    read_results: dict[int, dict[str, Any]] = {}
-    with ThreadPoolExecutor(max_workers=3) as executor:
-        futures = {
-            executor.submit(read_candidate, item): index
-            for index, item in enumerate(unique_candidates)
-        }
-        for future in as_completed(futures):
-            index = futures[future]
-            try:
-                read_results[index] = future.result()
-            except Exception as exc:
-                read_results[index] = {
-                    "kind": "failed",
-                    "url": unique_candidates[index].get("url", ""),
-                    "reason": type(exc).__name__,
-                }
+    # Preserve search ranking while allowing up to three independent reads at once.
+    for batch_start in range(0, len(unique_candidates), 3):
+        batch = unique_candidates[batch_start:batch_start + 3]
+        batch_results: dict[int, dict[str, Any]] = {}
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            futures = {
+                executor.submit(read_candidate, item): batch_start + offset
+                for offset, item in enumerate(batch)
+            }
+            for future in as_completed(futures):
+                index = futures[future]
+                try:
+                    batch_results[index] = future.result()
+                except Exception as exc:
+                    batch_results[index] = {
+                        "kind": "failed",
+                        "url": unique_candidates[index].get("url", ""),
+                        "reason": type(exc).__name__,
+                    }
 
-    # Preserve ranked candidate order in the report, not network completion order.
-    for index in sorted(read_results):
-        result = read_results[index]
-        if result["kind"] == "failed":
-            errors.append(f'{result["url"]}: {result["reason"]}')
-            steps.append({"action": "extract", "status": "failed", "detail": f'{result["url"]}: {result["reason"]}'})
-        elif result["kind"] == "skipped":
-            steps.append({"action": "extract", "status": "skipped", "detail": f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই, উৎস বাদ: {result["title"]}'})
-        else:
-            item = result["item"]
-            page = result["page"]
-            findings.append({
-                "title": result["title"],
-                "url": page.get("url", result["url"]),
-                "source": item.get("source", "Direct URL"),
-                "snippet": result["text"][:1800] or item.get("snippet", ""),
-            })
-            steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
-            if len(findings) >= target_pages:
-                break
+        for index in sorted(batch_results):
+            result = batch_results[index]
+            if result["kind"] == "failed":
+                errors.append(f'{result["url"]}: {result["reason"]}')
+                steps.append({"action": "extract", "status": "failed", "detail": f'{result["url"]}: {result["reason"]}'})
+            elif result["kind"] == "skipped":
+                detail = result.get("reason") or f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই, উৎস বাদ: {result["title"]}'
+                steps.append({"action": "extract", "status": "skipped", "detail": detail})
+            else:
+                item = result["item"]
+                page = result["page"]
+                findings.append({
+                    "title": result["title"],
+                    "url": page.get("url", result["url"]),
+                    "source": item.get("source", "Direct URL"),
+                    "snippet": result["text"][:1800] or item.get("snippet", ""),
+                })
+                steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
+                if len(findings) >= target_pages:
+                    break
+        if len(findings) >= target_pages:
+            break
 
     if not findings:
         return {
