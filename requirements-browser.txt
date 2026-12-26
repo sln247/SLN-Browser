@@ -1,0 +1,2 @@
+# Optional interactive browser client; not installed by the Termux base setup.
+playwright==1.66.1

@@ -11,13 +11,16 @@ TinyFish is a collection of web-access primitives and higher-level agent product
 
 | TinyFish product | Publicly documented responsibility | Public API surface |
 |---|---|---|
-| TinySearch | Ranked web search results with URLs and snippets | `GET https://api.search.tinyfish.ai` |
-| TinyFetch | Fetch a URL and return cleaned Markdown, HTML or JSON, including rendered pages | `POST https://api.fetch.tinyfish.ai` |
-| TinyBrowser | Managed Chromium session controlled by Playwright, Puppeteer or CDP | `POST https://api.browser.tinyfish.ai`, then CDP |
+| Mako | Web-native model for live workflows | Hosted model/product; no public source code for the hosted model is implied |
+| TinySearch | Ranked web search results with URLs and snippets | TinySearch API (base host: `api.search.tinyfish.ai`) |
+| TinyFetch | Fetch a URL and return cleaned Markdown, HTML or JSON, including rendered pages | TinyFetch API (base host: `api.fetch.tinyfish.ai`) |
+| TinyBrowser | Managed cloud Chromium session controlled through CDP | Session API + CDP WebSocket (see official reference; exact route is versioned) |
 | TinyAgent | Natural-language goal execution with browser navigation and actions | `POST https://agent.tinyfish.ai/v1/automation/run`, `run-async`, `run-sse`, `run-batch` |
 | TinyResearch | Multi-source research and cited reports | `POST https://agent.tinyfish.ai/v1/automation/run-research` |
 | TinyMonitor | Scheduled checks for changes | Product API documented by TinyFish |
 | TinySet | Structured datasets collected from the live web | Product API documented by TinyFish |
+
+TinyFish also documents supporting infrastructure beyond the named APIs: credential vaulting, browser profiles/persistent sessions, proxy configuration, live browser preview, SDKs and MCP integrations. An independent SLN design must address these separately through encrypted secrets, isolated profiles, session lifecycle, proxy policy and an inspectable live session; the public cookbook alone does not provide this hosted infrastructure.
 
 Official references:
 - Product/API map: https://docs.tinyfish.ai/
@@ -52,9 +55,10 @@ The user's shared research starting point was https://github.com/topics/ai-agent
 
 | Project | License reported by GitHub | What it contributes | SLN decision |
 |---|---|---|---|
-| [browser-use](https://github.com/browser-use/browser-use) | MIT | Python browser agent; drives a real browser through CDP/browser harness | Strong optional browser-agent reference. Pin and isolate it; its dependency stack is too heavy to make mandatory for Termux. |
+| [browser-use](https://github.com/browser-use/browser-use) | MIT | Python browser agent built on browser-harness/CDP | Strong reference, but its current package also brings Pydantic AI, Google GenAI, MCP and image dependencies; do not make it mandatory for Termux. |
+| [browser-harness](https://github.com/browser-use/browser-harness) | MIT | Focused CDP harness for controlling a real Chrome browser, with reusable page helpers | Worth benchmarking as a lightweight alternative to a custom Playwright adapter; Python 3.11+ and additional CDP/websocket/image dependencies still need device testing. |
 | [Playwright](https://github.com/microsoft/playwright) | Apache-2.0 | Real browser automation: navigation, locators, click, type, scroll, screenshots and browser contexts | Preferred automation protocol/backend target. Android automation is experimental and requires ADB plus supported Chrome; do not claim Termux support until tested. |
-| [Crawl4AI](https://github.com/unclecode/crawl4ai) | Apache-2.0 | Browser-backed crawling and clean/structured extraction | Optional extraction backend only; installing and managing Chromium is not suitable as a default lightweight Termux dependency. |
+| [Crawl4AI](https://github.com/unclecode/crawl4ai) | Apache-2.0 with attribution clause in current releases | Browser-backed crawling and clean/structured extraction | Optional extraction backend only; it requires browser setup and has a non-default attribution requirement. Do not add it to Termux base dependencies. |
 | [Trafilatura](https://github.com/adbar/trafilatura) | Apache-2.0 | Main-content and metadata extraction from web pages | Candidate lightweight extraction enhancement after dependency and performance tests. |
 | [smolagents](https://github.com/huggingface/smolagents) | Apache-2.0 | Model/tool-agnostic agent loop | Useful design reference or optional runtime; SLN can keep its bounded native tool loop to avoid unnecessary framework weight. |
 | [LangGraph](https://github.com/langchain-ai/langgraph) | MIT | Stateful, long-running workflow orchestration | Useful reference for resumable state and workflows; not a browser engine and not required for the first implementation. |
@@ -69,6 +73,7 @@ The license labels above are repository-level metadata, not legal advice. Before
 
 Playwright documents experimental Android automation through ADB, with Chrome 105+ and a Chrome flag enabled. This is a possible path to controlling Android Chrome, but it is not the same as installing a normal desktop Chromium browser inside Termux. It must be proven on the actual target device before being offered as a supported engine.
 
+Playwright Python's official CDP connection method is documented at https://playwright.dev/python/docs/api/class-browsertype#browser-type-connect-over-cdp. The Python package currently publishes version 1.66.1; the optional dependency is pinned to that reviewed release.  
 Reference: https://playwright.dev/docs/api/class-android
 
 ## 4. SLN Browser current audited baseline
@@ -108,18 +113,21 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 
 ## 6. Implementation order and definition of done
 
-### Phase 0 — transparency and audit
+### Phase 0 — transparency and audit (merged in PR #31)
 - Clearly label TinyFish as an external optional cloud provider, not SLN Local.
 - Publish this source/license/capability audit.
 - Keep SLN Local selected by default.
 
-### Phase 1 — browser backend contract
-- Define a common interface for navigate, click, type, scroll, screenshot, extract, form interaction and close.
-- Return capability metadata from each backend; the UI must hide/disable unsupported actions.
+### Phase 1 — browser backend contract (in progress)
+- Added `GET /api/browser/capabilities` and an optional Playwright/CDP backend behind a separate dependency file.
+- Added Browser-workspace controls for navigation, link following, field fill, click, scroll and screenshots when the backend is configured.
+- A common backend Protocol and Agent tool-router integration are still outstanding.
 - Add contract tests against mocked backends and the existing HTTP backend.
 
-### Phase 2 — real browser execution
-- Implement a Playwright/CDP backend behind an optional dependency boundary.
+### Phase 2 — real browser execution (implementation in progress)
+- Added an optional Playwright 1.66.1 client that connects to a server-configured Chromium CDP endpoint.
+- Added bounded sessions, per-request public-URL checks, timeouts, text/screenshot limits, localhost-only control routes, and explicit confirmation for likely mutating controls.
+- The Playwright code path has not yet been tested against a live CDP browser. Mocked CI tests are required before merge; real Android/Termux smoke tests remain unverified.
 - Investigate Android Chrome via ADB as a separate experimental backend.
 - Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
 - Do not install browser binaries or heavyweight packages in the default Termux requirements.

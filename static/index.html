@@ -213,8 +213,14 @@
     <section id="browserPage" class="page-view">
       <div class="page-head"><button class="back-btn" type="button" data-home>←</button><h2>Browser</h2></div>
     <section id="agentPanel" style="margin-top:34px;padding:18px;border:1px solid var(--line);border-radius:18px;background:#111c2e">
-      <h2 style="margin:0 0 8px;font-size:20px;color:#8be8ca">SLN Agent Browser · পরীক্ষামূলক</h2>
-      <p style="margin:0 0 12px;color:var(--muted);font-size:13px">সরাসরি কোনো পাবলিক ওয়েবপেজ খুলে তার লেখা ও লিংক পড়ুন। এটি প্রাথমিক HTML ইঞ্জিন; JavaScript চালায় না।</p>
+      <h2 style="margin:0 0 8px;font-size:20px;color:#8be8ca">SLN Browser · Local ও Interactive</h2>
+      <p style="margin:0 0 12px;color:var(--muted);font-size:13px">SLN Local HTTP দিয়ে দ্রুত HTML/PDF/DOCX পড়ুন। ঐচ্ছিক Playwright/CDP সংযোগ চালু থাকলে JavaScript-সহ বাস্তব browser control ব্যবহার করুন।</p>
+      <label for="browserEngine" style="display:block;margin:8px 0;color:var(--muted);font-size:13px">Browser engine</label>
+      <select id="browserEngine" style="width:100%;min-height:44px;padding:10px 12px;border:1px solid #30445a;border-radius:10px;background:#0b1421;color:#edf4fb;font:inherit">
+        <option value="http">SLN Local HTTP · ফ্রি, হালকা</option>
+        <option value="playwright_cdp" disabled>SLN Interactive · Playwright/CDP (সংযোগ নেই)</option>
+      </select>
+      <small id="browserEngineStatus" style="display:block;color:var(--muted);line-height:1.5;margin:7px 2px">Interactive browser-এর server-side সংযোগ পরীক্ষা করা হচ্ছে…</small>
       <form id="browserForm" style="box-shadow:none;margin:0">
         <input id="browserUrl" type="url" placeholder="https://example.com" required>
         <button id="browserOpen" type="submit">ওপেন</button>
@@ -222,6 +228,21 @@
       <div id="browserStatus" role="status" style="color:var(--muted);margin:12px 2px"></div>
       <h3 id="browserTitle" style="font-size:17px;overflow-wrap:anywhere"></h3>
       <pre id="browserText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;color:#d1dae7;font:14px/1.6 inherit"></pre>
+      <div id="browserInteractiveControls" hidden style="display:grid;gap:9px;margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:#0d1725">
+        <strong style="color:#8be8ca">Interactive controls</strong>
+        <label for="browserSelector" style="font-size:12px;color:var(--muted)">CSS selector (যেমন input[name=q] বা button[type=submit])</label>
+        <input id="browserSelector" type="text" maxlength="512" placeholder="CSS selector">
+        <label for="browserFillText" style="font-size:12px;color:var(--muted)">যে লেখা field-এ বসাবেন</label>
+        <input id="browserFillText" type="text" maxlength="4000" placeholder="লেখা লিখুন">
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button id="browserFillButton" type="button">Type / Fill</button>
+          <button id="browserClickButton" type="button">Click</button>
+          <button id="browserScrollButton" type="button">Scroll ↓</button>
+          <button id="browserScreenshotButton" type="button">Screenshot</button>
+          <button id="browserCloseButton" type="button">Close session</button>
+        </div>
+        <img id="browserScreenshot" alt="Interactive browser screenshot" hidden style="width:100%;height:auto;border:1px solid var(--line);border-radius:10px">
+      </div>
       <div id="browserLinks"></div>
     </section>
     </section>
@@ -341,14 +362,62 @@
 
     const browserForm = document.getElementById("browserForm");
     const browserUrl = document.getElementById("browserUrl");
+    const browserEngine = document.getElementById("browserEngine");
+    const browserEngineStatus = document.getElementById("browserEngineStatus");
     const browserStatus = document.getElementById("browserStatus");
     const browserTitle = document.getElementById("browserTitle");
     const browserText = document.getElementById("browserText");
     const browserLinks = document.getElementById("browserLinks");
+    const browserInteractiveControls = document.getElementById("browserInteractiveControls");
+    const browserSelector = document.getElementById("browserSelector");
+    const browserFillText = document.getElementById("browserFillText");
+    const browserScreenshot = document.getElementById("browserScreenshot");
     let browserSessionId = null;
+
+    async function browserApi(path, body) {
+      const response = await fetch(path, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(body)
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const error = new Error(data.detail || "Browser action failed");
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    async function loadBrowserCapabilities() {
+      const option = browserEngine.querySelector('option[value="playwright_cdp"]');
+      try {
+        const response = await fetch("/api/browser/capabilities");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Capabilities unavailable");
+        const interactive = (data.engines || []).find(item => item.id === "playwright_cdp");
+        if (interactive && interactive.available) {
+          option.disabled = false;
+          option.textContent = "SLN Interactive · Playwright/CDP";
+          browserEngineStatus.textContent = "Interactive engine কনফিগার করা আছে। URL খোলার সময় server-side CDP সংযোগ পরীক্ষা হবে; endpoint বা secret UI-তে প্রকাশ করা হয় না।";
+        } else {
+          option.disabled = true;
+          option.textContent = "SLN Interactive · Playwright/CDP (সংযোগ নেই)";
+          browserEngineStatus.textContent = interactive?.reason || "Interactive browser এখনো কনফিগার করা হয়নি। SLN Local HTTP স্বাভাবিকভাবে কাজ করবে।";
+        }
+      } catch (error) {
+        option.disabled = true;
+        browserEngineStatus.textContent = "Browser capability status পাওয়া যায়নি; SLN Local HTTP ব্যবহার করুন।";
+      }
+    }
+    loadBrowserCapabilities();
 
     async function showBrowserPage(data) {
       browserSessionId = data.session_id;
+      const isInteractive = data.engine === "playwright_cdp";
+      browserEngine.value = isInteractive ? "playwright_cdp" : "http";
+      browserInteractiveControls.hidden = !isInteractive;
+      browserScreenshot.hidden = true;
+      browserScreenshot.removeAttribute("src");
       browserStatus.textContent = "পেজ লোড হয়েছে · " + data.engine;
       browserTitle.textContent = data.title + " — " + data.url;
       browserText.textContent = data.text || "পেজে পাঠ্য পাওয়া যায়নি।";
@@ -365,12 +434,9 @@
           link.addEventListener("click", async () => {
             browserStatus.textContent = "লিংক খোলা হচ্ছে…";
             try {
-              const response = await fetch("/api/browser/click", {
-                method:"POST", headers:{"Content-Type":"application/json"},
-                body:JSON.stringify({session_id:browserSessionId,index:item.index})
-              });
-              const next = await response.json();
-              if (!response.ok) throw new Error(next.detail || "Link open failed");
+              const next = isInteractive
+                ? await browserApi("/api/browser/interactive/click", {session_id:browserSessionId,index:item.index})
+                : await browserApi("/api/browser/click", {session_id:browserSessionId,index:item.index});
               await showBrowserPage(next);
             } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
           });
@@ -379,17 +445,85 @@
       }
     }
 
+    browserEngine.addEventListener("change", () => {
+      browserInteractiveControls.hidden = browserEngine.value !== "playwright_cdp";
+    });
+
     browserForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       browserStatus.textContent = "ওয়েবপেজ খোলা হচ্ছে…";
       try {
-        const response = await fetch("/api/browser/navigate", {
-          method:"POST", headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({url:browserUrl.value.trim()})
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "Navigation failed");
+        const isInteractive = browserEngine.value === "playwright_cdp";
+        const data = await browserApi(
+          isInteractive ? "/api/browser/interactive/navigate" : "/api/browser/navigate",
+          {url:browserUrl.value.trim()}
+        );
         await showBrowserPage(data);
+      } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
+    });
+
+    document.getElementById("browserFillButton").addEventListener("click", async () => {
+      if (!browserSessionId) return;
+      const payload = {session_id:browserSessionId,selector:browserSelector.value,text:browserFillText.value,confirmed:false};
+      try {
+        let data;
+        try {
+          data = await browserApi("/api/browser/interactive/type", payload);
+        } catch (error) {
+          if (error.status !== 409 || !window.confirm(error.message + "\nআপনি কি নিশ্চিতভাবে চালাতে চান?")) throw error;
+          data = await browserApi("/api/browser/interactive/type", {...payload,confirmed:true});
+        }
+        await showBrowserPage(data);
+        browserStatus.textContent = "Text field পূরণ হয়েছে; কোনো form submit করা হয়নি।";
+      } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
+    });
+
+    document.getElementById("browserClickButton").addEventListener("click", async () => {
+      if (!browserSessionId) return;
+      const payload = {session_id:browserSessionId,selector:browserSelector.value,confirmed:false};
+      try {
+        let data;
+        try {
+          data = await browserApi("/api/browser/interactive/click", payload);
+        } catch (error) {
+          if (error.status !== 409 || !window.confirm(error.message + "\nআপনি কি নিশ্চিতভাবে চালাতে চান?")) throw error;
+          data = await browserApi("/api/browser/interactive/click", {...payload,confirmed:true});
+        }
+        await showBrowserPage(data);
+      } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
+    });
+
+    document.getElementById("browserScrollButton").addEventListener("click", async () => {
+      if (!browserSessionId) return;
+      try {
+        const data = await browserApi("/api/browser/interactive/scroll", {session_id:browserSessionId,delta_y:700});
+        await showBrowserPage(data);
+      } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
+    });
+
+    document.getElementById("browserScreenshotButton").addEventListener("click", async () => {
+      if (!browserSessionId) return;
+      try {
+        const data = await browserApi("/api/browser/interactive/screenshot", {session_id:browserSessionId});
+        browserScreenshot.src = "data:" + data.mime_type + ";base64," + data.base64;
+        browserScreenshot.hidden = false;
+        browserStatus.textContent = "Screenshot নেওয়া হয়েছে।";
+      } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
+    });
+
+    document.getElementById("browserCloseButton").addEventListener("click", async () => {
+      if (!browserSessionId) return;
+      try {
+        const response = await fetch("/api/browser/interactive/session/" + encodeURIComponent(browserSessionId), {method:"DELETE"});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Session close failed");
+        browserSessionId = null;
+        browserInteractiveControls.hidden = true;
+        browserScreenshot.hidden = true;
+        browserTitle.textContent = "";
+        browserText.textContent = "";
+        browserLinks.replaceChildren();
+        browserStatus.textContent = "Interactive browser session বন্ধ হয়েছে।";
       } catch (error) { browserStatus.textContent = "দুঃখিত: " + error.message; }
     });
 

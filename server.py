@@ -9,13 +9,23 @@ from email.utils import parsedate_to_datetime
 
 import requests
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from browser_engine import close_session, get_session
 from agent_planner import build_agent_plan
 from tinyfish_agent import prepare_tinyfish_request, run_tinyfish_agent, stream_tinyfish_agent
+from playwright_backend import (
+    click_interactive,
+    close_interactive_session,
+    create_interactive_session,
+    fill_interactive,
+    interactive_browser_status,
+    screenshot_interactive,
+    scroll_interactive,
+    shutdown_interactive_browser,
+)
 
 APP_VERSION = "0.7.0-dev"
 USER_AGENT = (
@@ -568,6 +578,127 @@ class AgentPlanRequest(BaseModel):
 class TinyFishAgentRequest(BaseModel):
     url: str = Field(min_length=8, max_length=2048)
     goal: str = Field(min_length=3, max_length=4000)
+
+
+class InteractiveBrowserNavigateRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+
+class InteractiveBrowserSessionRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+
+
+class InteractiveBrowserClickRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+    selector: str | None = Field(default=None, max_length=512)
+    index: int | None = Field(default=None, ge=0, le=59)
+    confirmed: bool = False
+
+
+class InteractiveBrowserFillRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+    selector: str = Field(min_length=1, max_length=512)
+    text: str = Field(max_length=4000)
+    confirmed: bool = False
+
+
+class InteractiveBrowserScrollRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+    delta_y: int = Field(ge=-5000, le=5000)
+
+
+def require_loopback_browser_client(request: Request) -> None:
+    """Interactive browser control is restricted to direct localhost clients."""
+    client_host = request.client.host if request.client else ""
+    forwarded = request.headers.get("x-forwarded-for") or request.headers.get("forwarded")
+    if client_host not in {"127.0.0.1", "::1"} or forwarded:
+        raise HTTPException(403, "নিরাপত্তার কারণে interactive browser control শুধু সরাসরি localhost থেকে ব্যবহার করা যাবে।")
+
+
+@app.get("/api/browser/capabilities")
+def browser_capabilities() -> dict[str, Any]:
+    interactive = interactive_browser_status()
+    return {
+        "default_engine": "http",
+        "engines": [
+            {
+                "id": "http",
+                "name": "SLN Local HTTP",
+                "available": True,
+                "capabilities": ["navigate", "click_link", "read_html", "read_pdf", "read_docx", "basic_html_forms"],
+                "limitations": ["javascript", "type", "scroll", "screenshot", "javascript_only_controls"],
+            },
+            interactive,
+        ],
+    }
+
+
+@app.post("/api/browser/interactive/navigate")
+async def browser_interactive_navigate(
+    payload: InteractiveBrowserNavigateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    return await create_interactive_session(payload.url)
+
+
+@app.post("/api/browser/interactive/click")
+async def browser_interactive_click(
+    payload: InteractiveBrowserClickRequest,
+    request: Request,
+) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    return await click_interactive(
+        payload.session_id,
+        selector=payload.selector,
+        index=payload.index,
+        confirmed=payload.confirmed,
+    )
+
+
+@app.post("/api/browser/interactive/type")
+async def browser_interactive_type(
+    payload: InteractiveBrowserFillRequest,
+    request: Request,
+) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    return await fill_interactive(
+        payload.session_id,
+        payload.selector,
+        payload.text,
+        confirmed=payload.confirmed,
+    )
+
+
+@app.post("/api/browser/interactive/scroll")
+async def browser_interactive_scroll(
+    payload: InteractiveBrowserScrollRequest,
+    request: Request,
+) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    return await scroll_interactive(payload.session_id, payload.delta_y)
+
+
+@app.post("/api/browser/interactive/screenshot")
+async def browser_interactive_screenshot(
+    payload: InteractiveBrowserSessionRequest,
+    request: Request,
+) -> dict[str, str]:
+    require_loopback_browser_client(request)
+    return await screenshot_interactive(payload.session_id)
+
+
+@app.delete("/api/browser/interactive/session/{session_id}")
+async def browser_interactive_close_session(session_id: str, request: Request) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    if not await close_interactive_session(session_id):
+        raise HTTPException(404, "Interactive browser session পাওয়া যায়নি।")
+    return {"closed": True, "session_id": session_id}
+
+
+@app.on_event("shutdown")
+async def shutdown_browser_backends() -> None:
+    await shutdown_interactive_browser()
 
 
 @app.post("/api/browser/navigate")

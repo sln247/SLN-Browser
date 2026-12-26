@@ -1,0 +1,420 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+import os
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+from fastapi import HTTPException
+
+from browser_engine import validate_public_url
+
+try:
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+    from playwright.async_api import async_playwright
+except ImportError:  # Playwright stays optional for the lightweight Termux install.
+    async_playwright = None
+
+    class PlaywrightTimeoutError(Exception):
+        pass
+
+
+MAX_SESSIONS = 4
+SESSION_TTL_SECONDS = 30 * 60
+MAX_SELECTOR_LENGTH = 512
+MAX_INPUT_LENGTH = 4_000
+MAX_PAGE_TEXT_LENGTH = 18_000
+MAX_SCREENSHOT_BYTES = 2_000_000
+NAVIGATION_TIMEOUT_MS = 25_000
+ACTION_TIMEOUT_MS = 10_000
+DANGEROUS_ACTION_WORDS = re.compile(
+    r"\b(submit|send|buy|purchase|pay|checkout|delete|remove|cancel|confirm|"
+    r"book|reserve|order|publish|post|transfer|withdraw|login|log in)\b",
+    re.IGNORECASE,
+)
+
+_playwright_manager: Any = None
+_browser: Any = None
+_sessions: dict[str, "InteractiveBrowserSession"] = {}
+_sessions_lock = asyncio.Lock()
+_browser_lock = asyncio.Lock()
+
+
+def interactive_browser_status() -> dict[str, Any]:
+    """Return capabilities without exposing the configured CDP endpoint."""
+    endpoint_configured = bool(os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip())
+    package_available = async_playwright is not None
+    available = endpoint_configured and package_available
+    if not package_available:
+        reason = "ঐচ্ছিক Playwright package ইনস্টল করা নেই।"
+    elif not endpoint_configured:
+        reason = "সার্ভারে SLN_BROWSER_CDP_ENDPOINT কনফিগার করা নেই।"
+    else:
+        reason = ""
+    return {
+        "id": "playwright_cdp",
+        "name": "SLN Interactive (Playwright/CDP)",
+        "available": available,
+        "reason": reason,
+        "capabilities": [
+            "javascript",
+            "navigate",
+            "click",
+            "type",
+            "scroll",
+            "screenshot",
+            "extract",
+        ],
+    }
+
+
+def validate_selector(selector: str) -> str:
+    value = selector.strip()
+    if not value or len(value) > MAX_SELECTOR_LENGTH:
+        raise HTTPException(400, "CSS selector খালি অথবা অনুমোদিত সীমার চেয়ে বড়।")
+    return value
+
+
+def is_mutating_control(metadata: dict[str, Any]) -> bool:
+    """Conservatively identify controls that may submit or change website data."""
+    tag = str(metadata.get("tag", "")).lower()
+    input_type = str(metadata.get("type", "")).lower()
+    role = str(metadata.get("role", "")).lower()
+    label = " ".join(
+        str(metadata.get(key, "")) for key in ("text", "aria_label", "value", "title")
+    )
+    if input_type in {"submit", "image", "password"}:
+        return True
+    if tag == "form":
+        return True
+    if tag in {"button", "input"} and metadata.get("in_form"):
+        return True
+    if role == "button" and DANGEROUS_ACTION_WORDS.search(label):
+        return True
+    return bool(DANGEROUS_ACTION_WORDS.search(label))
+
+
+async def _guard_route(route: Any) -> None:
+    """Block private-network and unsupported-protocol requests made by the page."""
+    request_url = route.request.url
+    scheme = urlsplit(request_url).scheme.lower()
+    if scheme in {"data", "blob", "about"}:
+        await route.continue_()
+        return
+    if scheme in {"ws", "wss"}:
+        parts = urlsplit(request_url)
+        mapped = urlunsplit(
+            ("https" if scheme == "wss" else "http", parts.netloc, parts.path or "/", parts.query, "")
+        )
+        try:
+            await asyncio.to_thread(validate_public_url, mapped)
+        except HTTPException:
+            await route.abort()
+            return
+        await route.continue_()
+        return
+    if scheme not in {"http", "https"}:
+        await route.abort()
+        return
+    try:
+        await asyncio.to_thread(validate_public_url, request_url)
+    except HTTPException:
+        await route.abort()
+        return
+    await route.continue_()
+
+
+async def _get_browser() -> Any:
+    global _playwright_manager, _browser
+    async with _browser_lock:
+        endpoint = os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip()
+        if not endpoint:
+            raise HTTPException(503, "Interactive browser চালু নেই: CDP endpoint কনফিগার করা হয়নি।")
+        if async_playwright is None:
+            raise HTTPException(503, "Interactive browser চালু নেই: optional Playwright package ইনস্টল করা হয়নি।")
+        if _browser is not None:
+            try:
+                if _browser.is_connected():
+                    return _browser
+            except Exception:
+                _browser = None
+        try:
+            _playwright_manager = async_playwright()
+            playwright = await _playwright_manager.start()
+            _browser = await playwright.chromium.connect_over_cdp(endpoint, timeout=10_000)
+            return _browser
+        except Exception as exc:
+            if _playwright_manager is not None:
+                try:
+                    await _playwright_manager.stop()
+                except Exception:
+                    pass
+            _playwright_manager = None
+            _browser = None
+            raise HTTPException(503, "Interactive browser-এর CDP সংযোগ স্থাপন করা যায়নি।") from exc
+
+@dataclass
+class InteractiveBrowserSession:
+    id: str
+    context: Any
+    page: Any
+    last_used: float = field(default_factory=time.monotonic)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def snapshot(self) -> dict[str, Any]:
+        try:
+            page_data = await self.page.evaluate(
+                """() => ({
+                    title: document.title || '',
+                    text: document.body ? document.body.innerText : '',
+                    links: Array.from(document.querySelectorAll('a[href]'))
+                        .slice(0, 60)
+                        .map((a) => ({
+                            text: (a.innerText || a.getAttribute('aria-label') || a.href || '').trim().slice(0, 300),
+                            url: a.href
+                        }))
+                        .filter((a) => /^https?:/i.test(a.url))
+                })"""
+            )
+        except PlaywrightTimeoutError as exc:
+            raise HTTPException(504, "পেজের তথ্য পড়তে সময়সীমা অতিক্রম করেছে।") from exc
+        except Exception as exc:
+            raise HTTPException(502, "পেজের তথ্য সংগ্রহ করা যায়নি।") from exc
+        if not isinstance(page_data, dict):
+            raise HTTPException(502, "পেজের তথ্যের কাঠামো সঠিক নয়।")
+        links = [
+            {"index": index, "text": item["text"] or item["url"], "url": item["url"]}
+            for index, item in enumerate(page_data.get("links", []))
+        ]
+        self.last_used = time.monotonic()
+        return {
+            "session_id": self.id,
+            "engine": "playwright_cdp",
+            "url": self.page.url,
+            "title": str(page_data.get("title", ""))[:500],
+            "text": str(page_data.get("text", ""))[:MAX_PAGE_TEXT_LENGTH],
+            "links": links,
+            "capabilities": interactive_browser_status()["capabilities"],
+        }
+
+    async def navigate(self, url: str) -> dict[str, Any]:
+        safe_url = await asyncio.to_thread(validate_public_url, url)
+        try:
+            await self.page.goto(
+                safe_url,
+                wait_until="domcontentloaded",
+                timeout=NAVIGATION_TIMEOUT_MS,
+            )
+        except PlaywrightTimeoutError as exc:
+            raise HTTPException(504, "ওয়েবপেজ খুলতে সময়সীমা অতিক্রম করেছে।") from exc
+        except Exception as exc:
+            raise HTTPException(502, "ওয়েবপেজে নেভিগেশন ব্যর্থ হয়েছে।") from exc
+        return await self.snapshot()
+
+
+async def _expire_sessions_locked() -> None:
+    now = time.monotonic()
+    expired = [
+        session_id
+        for session_id, session in _sessions.items()
+        if now - session.last_used > SESSION_TTL_SECONDS
+    ]
+    for session_id in expired:
+        session = _sessions.pop(session_id)
+        try:
+            async with session.lock:
+                await session.context.close()
+        except Exception:
+            pass
+
+
+async def create_interactive_session(url: str) -> dict[str, Any]:
+    safe_url = await asyncio.to_thread(validate_public_url, url)
+    status = interactive_browser_status()
+    if not status["available"]:
+        raise HTTPException(503, status["reason"] or "Interactive browser চালু নেই।")
+    browser = await _get_browser()
+    async with _sessions_lock:
+        await _expire_sessions_locked()
+        if len(_sessions) >= MAX_SESSIONS:
+            raise HTTPException(429, "একসঙ্গে সর্বোচ্চ ৪টি interactive browser session চালানো যাবে।")
+        context = None
+        try:
+            context = await browser.new_context(accept_downloads=False)
+            page = await context.new_page()
+            page.set_default_timeout(ACTION_TIMEOUT_MS)
+            page.set_default_navigation_timeout(NAVIGATION_TIMEOUT_MS)
+            await page.route("**/*", _guard_route)
+        except Exception as exc:
+            if context is not None:
+                try:
+                    await context.close()
+                except Exception:
+                    pass
+            raise HTTPException(503, "নতুন browser context তৈরি করা যায়নি।") from exc
+        session = InteractiveBrowserSession(uuid.uuid4().hex, context, page)
+        _sessions[session.id] = session
+    try:
+        return await session.navigate(safe_url)
+    except Exception:
+        await close_interactive_session(session.id)
+        raise
+
+
+def _get_session(session_id: str) -> InteractiveBrowserSession:
+    session = _sessions.get(session_id)
+    if session is None:
+        raise HTTPException(404, "Interactive browser session পাওয়া যায়নি বা মেয়াদ শেষ।")
+    if time.monotonic() - session.last_used > SESSION_TTL_SECONDS:
+        raise HTTPException(404, "Interactive browser session-এর মেয়াদ শেষ।")
+    return session
+
+
+async def click_interactive(
+    session_id: str,
+    selector: str | None = None,
+    index: int | None = None,
+    confirmed: bool = False,
+) -> dict[str, Any]:
+    if (selector is None) == (index is None):
+        raise HTTPException(400, "একটি CSS selector অথবা link index দিতে হবে।")
+    session = _get_session(session_id)
+    async with session.lock:
+        if index is not None:
+            current = await session.snapshot()
+            if index < 0 or index >= len(current["links"]):
+                raise HTTPException(404, "এই link index পাওয়া যায়নি।")
+            return await session.navigate(current["links"][index]["url"])
+        safe_selector = validate_selector(selector or "")
+        locator = session.page.locator(safe_selector).first
+        try:
+            metadata = await locator.evaluate(
+                """el => ({
+                    tag: el.tagName,
+                    type: el.getAttribute('type') || '',
+                    role: el.getAttribute('role') || '',
+                    text: (el.innerText || '').slice(0, 200),
+                    aria_label: el.getAttribute('aria-label') || '',
+                    value: el.value || '',
+                    title: el.getAttribute('title') || '',
+                    in_form: Boolean(el.closest('form'))
+                })"""
+            )
+            if is_mutating_control(metadata) and not confirmed:
+                raise HTTPException(409, "এই control form submit বা website-এ পরিবর্তন ঘটাতে পারে। চালাতে স্পষ্ট confirmation প্রয়োজন।")
+            await locator.click(timeout=ACTION_TIMEOUT_MS)
+        except HTTPException:
+            raise
+        except PlaywrightTimeoutError as exc:
+            raise HTTPException(504, "Control-এ click করতে সময়সীমা অতিক্রম করেছে।") from exc
+        except Exception as exc:
+            raise HTTPException(400, "নির্বাচিত control-এ click করা যায়নি।") from exc
+        session.last_used = time.monotonic()
+        return await session.snapshot()
+
+
+async def fill_interactive(
+    session_id: str,
+    selector: str,
+    text: str,
+    confirmed: bool = False,
+) -> dict[str, Any]:
+    safe_selector = validate_selector(selector)
+    if len(text) > MAX_INPUT_LENGTH:
+        raise HTTPException(413, "টাইপ করার লেখা ৪,০০০ অক্ষরের বেশি হতে পারবে না।")
+    session = _get_session(session_id)
+    async with session.lock:
+        locator = session.page.locator(safe_selector).first
+        try:
+            metadata = await locator.evaluate(
+                """el => ({
+                    tag: el.tagName,
+                    type: el.getAttribute('type') || '',
+                    role: el.getAttribute('role') || '',
+                    text: (el.innerText || '').slice(0, 200),
+                    aria_label: el.getAttribute('aria-label') || '',
+                    value: el.value || '',
+                    title: el.getAttribute('title') || '',
+                    in_form: Boolean(el.closest('form'))
+                })"""
+            )
+            if str(metadata.get("type", "")).lower() == "password" and not confirmed:
+                raise HTTPException(409, "Password field-এ লেখা পাঠাতে স্পষ্ট confirmation প্রয়োজন।")
+            await locator.fill(text, timeout=ACTION_TIMEOUT_MS)
+        except HTTPException:
+            raise
+        except PlaywrightTimeoutError as exc:
+            raise HTTPException(504, "Text field খুঁজে পেতে বা পূরণ করতে সময়সীমা অতিক্রম করেছে।") from exc
+        except Exception as exc:
+            raise HTTPException(400, "নির্বাচিত field পূরণ করা যায়নি।") from exc
+        session.last_used = time.monotonic()
+        return await session.snapshot()
+
+
+async def scroll_interactive(session_id: str, delta_y: int) -> dict[str, Any]:
+    if delta_y == 0 or abs(delta_y) > 5_000:
+        raise HTTPException(400, "Scroll মান -৫,০০০ থেকে ৫,০০০ এর মধ্যে হতে হবে এবং শূন্য হতে পারবে না।")
+    session = _get_session(session_id)
+    async with session.lock:
+        try:
+            await session.page.mouse.wheel(0, delta_y)
+        except Exception as exc:
+            raise HTTPException(400, "পেজ scroll করা যায়নি।") from exc
+        session.last_used = time.monotonic()
+        return await session.snapshot()
+
+
+async def screenshot_interactive(session_id: str) -> dict[str, str]:
+    session = _get_session(session_id)
+    async with session.lock:
+        try:
+            image_bytes = await session.page.screenshot(type="png", full_page=False)
+        except Exception as exc:
+            raise HTTPException(502, "Browser screenshot নেওয়া যায়নি।") from exc
+        if len(image_bytes) > MAX_SCREENSHOT_BYTES:
+            raise HTTPException(413, "Screenshot ২ MB সীমা অতিক্রম করেছে।")
+        session.last_used = time.monotonic()
+        return {
+            "session_id": session.id,
+            "mime_type": "image/png",
+            "base64": base64.b64encode(image_bytes).decode("ascii"),
+        }
+
+
+async def close_interactive_session(session_id: str) -> bool:
+    async with _sessions_lock:
+        session = _sessions.pop(session_id, None)
+    if session is None:
+        return False
+    try:
+        async with session.lock:
+            await session.context.close()
+    except Exception:
+        pass
+    return True
+
+
+async def shutdown_interactive_browser() -> None:
+    global _playwright_manager, _browser
+    async with _sessions_lock:
+        sessions = list(_sessions.values())
+        _sessions.clear()
+    for session in sessions:
+        try:
+            async with session.lock:
+                await session.context.close()
+        except Exception:
+            pass
+    async with _browser_lock:
+        if _playwright_manager is not None:
+            try:
+                await _playwright_manager.stop()
+            except Exception:
+                pass
+        _playwright_manager = None
+        _browser = None

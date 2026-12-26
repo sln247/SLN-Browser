@@ -142,6 +142,29 @@ login, form submission, or website mutation. The feature is covered by mocked un
 tests; a live OpenAI API session and Android/Termux runtime still require testing.
 
 
+## Optional SLN Interactive Browser (Playwright/CDP)
+
+SLN now has an independently implemented interactive browser adapter that connects to a trusted Chromium browser through the Chrome DevTools Protocol. It is separate from TinyFish and does not call TinyFish APIs.
+
+This adapter is optional and is deliberately excluded from the base Termux dependencies:
+
+1. Install the optional Python client with `pip install -r requirements-browser.txt`.
+2. Configure `SLN_BROWSER_CDP_ENDPOINT` on the server, for example a **private** local CDP endpoint such as `http://127.0.0.1:9222`.
+3. Restart the server. The Browser page checks `GET /api/browser/capabilities` and enables the interactive engine only when both Playwright and the endpoint are configured.
+
+The interactive API provides:
+- `POST /api/browser/interactive/navigate` — create an isolated browser context and open a public URL.
+- `POST /api/browser/interactive/click` — click a CSS selector or follow a link index. Potentially mutating controls require explicit confirmation.
+- `POST /api/browser/interactive/type` — fill a field without submitting its form.
+- `POST /api/browser/interactive/scroll` — scroll the page.
+- `POST /api/browser/interactive/screenshot` — return a bounded PNG screenshot.
+- `DELETE /api/browser/interactive/session/{session_id}` — close the context.
+
+Interactive control endpoints accept direct localhost clients only. Do not expose the CDP endpoint or this unauthenticated local application through a public reverse proxy. Requests initiated by pages are checked against the existing public-URL validator, but DNS rebinding is not fully eliminated; do not use this as a public multi-user browser service yet.
+
+Playwright's CDP connection supports Chromium-based browsers. It is lower-fidelity than Playwright's native browser protocol. Android Chrome control through ADB is a separate experimental route and has **not** been verified by SLN on a real Android/Termux device. The default SLN HTTP browser remains available without installing Playwright or Chromium. This interactive browser is currently exposed in the Browser workspace; the AI Agent's autonomous task loop is not yet routed through the Playwright backend. That integration remains a separate phase and must be tested before being advertised.
+
+
 ## Optional TinyFish TinyAgent integration
 
 SLN can delegate a user-directed website task to the official TinyFish TinyAgent cloud API. This enables JavaScript-rendered pages and real browser actions such as navigation, clicking, scrolling and form interaction without installing Chromium in Android/Termux.
