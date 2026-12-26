@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from browser_engine import get_session
 
 APP_VERSION = "0.5.0"
 USER_AGENT = (
@@ -376,4 +377,63 @@ def search(payload: SearchRequest) -> dict[str, Any]:
         "summary": make_summary(results),
         "results": results,
         "sources_used": list(dict.fromkeys(item["source"] for item in results)),
+    }
+
+
+class BrowserNavigateRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+
+class BrowserClickRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+    index: int = Field(ge=0, le=99)
+
+
+class BrowserFormRequest(BaseModel):
+    session_id: str = Field(min_length=8, max_length=64)
+    index: int = Field(ge=0, le=29)
+    fields: dict[str, str] = Field(default_factory=dict)
+
+
+class AgentPlanRequest(BaseModel):
+    task: str = Field(min_length=3, max_length=1000)
+
+
+@app.post("/api/browser/navigate")
+def browser_navigate(payload: BrowserNavigateRequest) -> dict[str, Any]:
+    """Open a public HTML page using SLN's own lightweight HTTP browser."""
+    session = get_session()
+    return session.open(payload.url)
+
+
+@app.post("/api/browser/click")
+def browser_click(payload: BrowserClickRequest) -> dict[str, Any]:
+    return get_session(payload.session_id).click(payload.index)
+
+
+@app.post("/api/browser/submit-form")
+def browser_submit_form(payload: BrowserFormRequest) -> dict[str, Any]:
+    return get_session(payload.session_id).submit_form(payload.index, payload.fields)
+
+
+@app.post("/api/agent/plan")
+def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
+    """A transparent rule-based first planner; no LLM is implied."""
+    task = payload.task.strip()
+    url_match = re.search(r"https?://[^\\s]+", task)
+    if url_match:
+        target = url_match.group(0).rstrip(".,)")
+        return {
+            "task": task,
+            "planner": "SLN Rule Planner v0.1",
+            "status": "planned",
+            "steps": [{"action": "navigate", "url": target}, {"action": "extract", "target": "page text, links and forms"}],
+            "note": "এটি নিয়মভিত্তিক প্রাথমিক planner; এখনো LLM-চালিত autonomous decision loop নয়।"
+        }
+    return {
+        "task": task,
+        "planner": "SLN Rule Planner v0.1",
+        "status": "needs_search",
+        "steps": [{"action": "search", "query": task}, {"action": "review_sources"}, {"action": "summarize_with_sources"}],
+        "note": "পরিকল্পনাটি তৈরি হয়েছে; autonomous multi-step execution পরবর্তী ধাপে যুক্ত হবে।"
     }
