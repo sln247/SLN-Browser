@@ -56,7 +56,16 @@
     @media(max-width:480px){.feature-grid{gap:9px}.feature-card{padding:13px;min-height:118px}}
 
     @media(max-width:480px) { main{padding:18px 15px 30px} header{margin:18px 0} form{gap:4px} button{padding:0 14px} }
-  </style>
+  
+    .workspace-form{display:grid;gap:10px;margin:14px 0}
+    .workspace-form textarea{width:100%;box-sizing:border-box;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:#e6edf7;font:inherit;resize:vertical}
+    .workspace-form button,.workspace-output button{padding:11px 15px;border:1px solid var(--line);border-radius:10px;background:#176b59;color:white;font-weight:700}
+    .workspace-form button:disabled{opacity:.55}
+    .workspace-status{margin:12px 2px;color:var(--muted);overflow-wrap:anywhere}
+    .workspace-output{display:grid;gap:10px}
+    .workspace-source{display:block;margin:6px 0;color:#8be8ca;overflow-wrap:anywhere;font-size:12px}
+
+</style>
 </head>
 <body>
   <main>
@@ -125,11 +134,37 @@
       <section id="agentRunFindings"></section>
       <p style="font-size:12px;color:var(--muted);line-height:1.6">কাজের সীমা: সাধারণ প্রশ্নে সাধারণত ৫টি, বিস্তারিত গবেষণা/তুলনায় ৮টি; নির্দিষ্ট সংখ্যা চাইলে ১–১২টি পর্যন্ত উৎস যাচাই করবে। সরাসরি URL দিলে সেই পেজটিই পড়বে। এটি এখনো নিয়মভিত্তিক Agent; JavaScript চালায় না, লগইন বা পরিবর্তনকারী কাজ করে না।</p>
     </section>
-    <section id="researchPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Research</h2></div><div class="coming"><strong>Research Workspace — পরিকল্পিত</strong><p>একাধিক ওয়েবসাইট থেকে তথ্য সংগ্রহ, উৎস যাচাই, নোট ও citation-সহ রিপোর্ট তৈরির জায়গা।</p></div></section>
-    <section id="extractPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Data Extractor</h2></div><div class="coming"><strong>Data Extraction — পরিকল্পিত</strong><p>ওয়েবপেজ থেকে টেবিল, লিংক, লেখা ও কাঠামোবদ্ধ তথ্য সংগ্রহের টুল।</p></div></section>
-    <section id="comparePage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Compare</h2></div><div class="coming"><strong>Comparison Workspace — পরিকল্পিত</strong><p>একাধিক উৎসের তথ্য পাশাপাশি সাজিয়ে তুলনা করার সুবিধা।</p></div></section>
-    <section id="monitorPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Monitor</h2></div><div class="coming"><strong>Website Monitor — পরিকল্পিত</strong><p>নির্বাচিত ওয়েবপেজের পরিবর্তন পর্যবেক্ষণ ও নোটিফিকেশনের ব্যবস্থা।</p></div></section>
-    <section id="datasetPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Dataset Builder</h2></div><div class="coming"><strong>Dataset Builder — পরিকল্পিত</strong><p>সংগৃহীত ওয়েব ডেটা পরিষ্কার করে CSV/JSON আকারে সাজানোর workspace।</p></div></section>
+
+    <section id="researchPage" class="page-view">
+      <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Research</h2></div>
+      <div class="coming"><strong>উৎসভিত্তিক গবেষণা</strong><p>বিষয় লিখুন। SLN একাধিক পাবলিক ওয়েবসাইট পড়ে সূত্রসহ গবেষণার ফলাফল তৈরি করবে।</p></div>
+      <form class="workspace-form" data-workspace="research"><textarea name="task" rows="3" maxlength="1000" required placeholder="যেমন: বাংলাদেশের সৌরবিদ্যুৎ খাত নিয়ে ৮টি নির্ভরযোগ্য উৎসে গবেষণা করো"></textarea><button type="submit">গবেষণা শুরু</button></form>
+      <div class="workspace-status" role="status" aria-live="polite"></div><div class="workspace-output"></div>
+    </section>
+    <section id="extractPage" class="page-view">
+      <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Data Extractor</h2></div>
+      <div class="coming"><strong>ওয়েব ডেটা সংগ্রহ</strong><p>একটি পাবলিক URL বা বিষয় দিন। পাওয়া উৎসের শিরোনাম, URL ও পাঠ্য থেকে ডেটা সাজান এবং CSV রপ্তানি করুন।</p></div>
+      <form class="workspace-form" data-workspace="extract"><textarea name="task" rows="3" maxlength="1000" required placeholder="যেমন: https://example.com থেকে পণ্যের নাম, বিবরণ ও মূল্য বের করো"></textarea><button type="submit">ডেটা সংগ্রহ</button></form>
+      <div class="workspace-status" role="status" aria-live="polite"></div><div class="workspace-output"></div>
+    </section>
+    <section id="comparePage" class="page-view">
+      <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Compare</h2></div>
+      <div class="coming"><strong>উৎসের তথ্য তুলনা</strong><p>দুটি বা তার বেশি বিষয়/পণ্য/সেবা লিখুন। Agent পাওয়া উৎসের ভিত্তিতে তুলনামূলক ফলাফল সাজাবে।</p></div>
+      <form class="workspace-form" data-workspace="compare"><textarea name="task" rows="3" maxlength="1000" required placeholder="যেমন: Android ও iOS তুলনা করো—নিরাপত্তা, খরচ, অ্যাপ ও আপডেট"></textarea><button type="submit">তুলনা শুরু</button></form>
+      <div class="workspace-status" role="status" aria-live="polite"></div><div class="workspace-output"></div>
+    </section>
+    <section id="monitorPage" class="page-view">
+      <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Monitor</h2></div>
+      <div class="coming"><strong>ম্যানুয়াল ওয়েবপেজ চেক</strong><p>URL দিয়ে এখনই পেজটি পরীক্ষা করুন। আগের চেকের সঙ্গে পাঠ্যের পরিবর্তন স্থানীয়ভাবে তুলনা করা হবে। এটি এখনো স্বয়ংক্রিয়/নির্ধারিত monitoring নয়।</p></div>
+      <form class="workspace-form" data-workspace="monitor"><textarea name="task" rows="2" maxlength="1000" required placeholder="https://example.com"></textarea><button type="submit">এখনই পরীক্ষা</button></form>
+      <div class="workspace-status" role="status" aria-live="polite"></div><div class="workspace-output"></div>
+    </section>
+    <section id="datasetPage" class="page-view">
+      <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Dataset Builder</h2></div>
+      <div class="coming"><strong>উৎস থেকে Dataset</strong><p>বিষয় বা URL দিন। সংগৃহীত উৎসগুলোকে টেবিলে সাজিয়ে CSV ডাউনলোড করুন।</p></div>
+      <form class="workspace-form" data-workspace="dataset"><textarea name="task" rows="3" maxlength="1000" required placeholder="যেমন: বাংলাদেশের ১০টি সরকারি বিশ্ববিদ্যালয়ের নাম, ওয়েবসাইট ও অবস্থান সংগ্রহ করো"></textarea><button type="submit">Dataset তৈরি</button></form>
+      <div class="workspace-status" role="status" aria-live="polite"></div><div class="workspace-output"></div>
+    </section>
     <div class="drawer-backdrop" id="drawerBackdrop">
       <nav class="drawer" aria-label="Main menu">
         <div class="drawer-head"><strong>SLN Browser Menu</strong><button class="icon-btn" id="menuClose" type="button">×</button></div>
@@ -416,6 +451,104 @@
       } finally {
         runButton.disabled = false;
       }
+    });
+
+
+    // Shared workspace runner: Research, Extract, Compare, Monitor and Dataset use one Agent API.
+    function workspaceNode(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+    function workspaceCard(item) {
+      const card = workspaceNode("article", undefined, "result");
+      card.append(workspaceNode("strong", item.title || "Untitled source"));
+      const source = workspaceNode("a", item.url || "", "workspace-source");
+      source.href = item.url;
+      source.target = "_blank";
+      source.rel = "noopener noreferrer";
+      card.append(source);
+      card.append(workspaceNode("p", item.snippet || "এই উৎস থেকে অতিরিক্ত পাঠ্য পাওয়া যায়নি।"));
+      return card;
+    }
+    function workspaceCsv(findings) {
+      const quote = value => '"' + String(value ?? "").replace(/"/g, '""') + '"';
+      const rows = [["Title","URL","Source","Text"], ...findings.map(x => [x.title,x.url,x.source,x.snippet])];
+      return rows.map(row => row.map(quote).join(",")).join("\r\n");
+    }
+    document.querySelectorAll(".workspace-form").forEach(workspaceForm => {
+      workspaceForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const mode = workspaceForm.dataset.workspace;
+        const task = workspaceForm.elements.task.value.trim();
+        if (!task) return;
+        const page = workspaceForm.closest(".page-view");
+        const status = page.querySelector(".workspace-status");
+        const output = page.querySelector(".workspace-output");
+        const submit = workspaceForm.querySelector("button[type=submit]");
+        submit.disabled = true;
+        status.textContent = "SLN Agent কাজ করছে…";
+        output.replaceChildren();
+        try {
+          const response = await fetch("/api/agent/run", {
+            method:"POST", headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({task})
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.detail || "Agent task failed");
+          const findings = Array.isArray(data.findings) ? data.findings : [];
+          status.textContent = "অবস্থা: " + data.status + " · সংগৃহীত উৎস: " + findings.length + (data.run_id ? " · Run: " + data.run_id : "");
+          if (mode === "monitor") {
+            const first = findings[0];
+            if (first) {
+              const key = "sln-monitor:" + first.url;
+              let previous = null;
+              try { previous = JSON.parse(localStorage.getItem(key) || "null"); } catch {}
+              const current = {title:first.title, text:first.snippet || "", checked_at:new Date().toISOString()};
+              const changed = previous && previous.text !== current.text;
+              output.append(workspaceNode("h3", changed ? "পরিবর্তন শনাক্ত হয়েছে" : previous ? "দৃশ্যমান পরিবর্তন পাওয়া যায়নি" : "প্রথম চেক সম্পন্ন"));
+              if (previous) output.append(workspaceNode("p", "আগের চেক: " + previous.checked_at));
+              localStorage.setItem(key, JSON.stringify(current));
+            }
+          }
+          if (data.answer) {
+            const answer = workspaceNode("article", undefined, "result");
+            answer.append(workspaceNode("strong", mode === "compare" ? "তুলনামূলক বিশ্লেষণ" : mode === "research" ? "গবেষণা প্রতিবেদন" : "Agent-এর ফলাফল"));
+            const body = workspaceNode("p", data.answer);
+            body.style.whiteSpace = "pre-wrap";
+            answer.append(body);
+            output.append(answer);
+          }
+          if (findings.length) {
+            output.append(workspaceNode("h3", mode === "dataset" ? "Dataset উৎস" : mode === "extract" ? "সংগৃহীত ডেটা/উৎস" : "যাচাইকৃত উৎস"));
+            findings.forEach(item => output.append(workspaceCard(item)));
+            if (mode === "extract" || mode === "dataset") {
+              const download = workspaceNode("button", "CSV ডাউনলোড");
+              download.type = "button";
+              download.addEventListener("click", () => {
+                const blob = new Blob(["\uFEFF" + workspaceCsv(findings)], {type:"text/csv;charset=utf-8"});
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement("a");
+                anchor.href = url;
+                anchor.download = mode + "-sln-export.csv";
+                anchor.click();
+                URL.revokeObjectURL(url);
+              });
+              output.append(download);
+            }
+          }
+          if ((data.errors || []).length) {
+            output.append(workspaceNode("h3", "উৎস পড়ার সমস্যা"));
+            data.errors.forEach(message => output.append(workspaceNode("p", message)));
+          }
+          if (data.note) output.append(workspaceNode("p", data.note));
+        } catch (error) {
+          status.textContent = "দুঃখিত: " + error.message;
+        } finally {
+          submit.disabled = false;
+        }
+      });
     });
 
     document.querySelectorAll("[data-page]").forEach(el => el.addEventListener("click", () => openPage(el.dataset.page)));
