@@ -61,6 +61,7 @@ New endpoints:
 - `POST /api/browser/navigate` — JSON: `{"url":"https://example.com"}`
 - `POST /api/browser/click` — JSON: `{"session_id":"...","index":0}`
 - `POST /api/browser/submit-form` — JSON: `{"session_id":"...","index":0,"fields":{"q":"hello"}}`
+- `DELETE /api/browser/session/{session_id}` — explicitly close a session and release its HTTP connection pool; the oldest session is also closed when the 30-session capacity is exceeded.
 - `POST /api/agent/plan` — JSON: `{"task":"Open https://example.com and inspect the page"}`
 - `POST /api/agent/run` — JSON: `{"task":"Research a topic or open https://example.com"}`; searches when no URL is supplied, then reads up to 3 public HTML pages and returns extracted source snippets and step status.
 

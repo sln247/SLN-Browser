@@ -77,6 +77,10 @@ class BrowserSession:
         self.document_text = ""
         self.document_type = "html"
 
+    def close(self) -> None:
+        """Release the underlying HTTP connection pool."""
+        self.http.close()
+
     def open(self, url: str) -> dict:
         current = validate_public_url(url)
         response = None
@@ -241,5 +245,16 @@ def get_session(session_id: str | None = None) -> BrowserSession:
     _sessions[session.id] = session
     if len(_sessions) > 30:
         oldest = next(iter(_sessions))
-        _sessions.pop(oldest, None)
+        expired = _sessions.pop(oldest, None)
+        if expired is not None:
+            expired.close()
     return session
+
+
+def close_session(session_id: str) -> bool:
+    """Close and remove a browser session; return False when it is unknown."""
+    session = _sessions.pop(session_id, None)
+    if session is None:
+        return False
+    session.close()
+    return True

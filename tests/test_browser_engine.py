@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from bs4 import BeautifulSoup
 
-from browser_engine import BrowserSession
+from browser_engine import BrowserSession, _sessions, close_session, get_session
 
 
 class BrowserFormResponseTests(unittest.TestCase):
@@ -70,6 +70,35 @@ class BrowserFormResponseTests(unittest.TestCase):
         self.assertEqual(result["document_type"], "html")
         self.assertEqual(result["title"], "Success")
         self.assertIn("Form submitted", result["text"])
+
+
+class BrowserSessionLifecycleTests(unittest.TestCase):
+    def tearDown(self):
+        for session in list(_sessions.values()):
+            session.close()
+        _sessions.clear()
+
+    def test_close_session_removes_and_closes_http_session(self):
+        session = BrowserSession()
+        session.http = Mock()
+        _sessions[session.id] = session
+
+        self.assertTrue(close_session(session.id))
+        self.assertNotIn(session.id, _sessions)
+        session.http.close.assert_called_once_with()
+
+    def test_close_unknown_session_returns_false(self):
+        self.assertFalse(close_session("missing-session"))
+
+    def test_session_capacity_eviction_closes_oldest_session(self):
+        first = BrowserSession()
+        first.http = Mock()
+        _sessions[first.id] = first
+        for _ in range(30):
+            get_session()
+
+        self.assertNotIn(first.id, _sessions)
+        first.http.close.assert_called_once_with()
 
 
 if __name__ == "__main__":
