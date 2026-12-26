@@ -261,7 +261,7 @@ def _tokenize_words(value: str) -> list[str]:
     """Tokenize Latin and Bangla text without splitting Bengali vowel marks."""
     return [
         token.strip("_")
-        for token in re.findall(r"[\\w\\u0980-\\u09FF]+", value.lower(), flags=re.UNICODE)
+        for token in re.findall(r"[\w\u0980-\u09FF]+", value.lower(), flags=re.UNICODE)
         if token.strip("_")
     ]
 
