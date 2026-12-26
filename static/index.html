@@ -141,6 +141,7 @@
           const url = document.createElement("small");
           try { url.textContent = new URL(item.url).hostname; } catch { url.textContent = item.url; }
           if (item.source) url.textContent += " · " + item.source;
+          link.append(title, url);
           if (item.published_at) {
             const date = new Date(item.published_at);
             if (!Number.isNaN(date.getTime())) {
@@ -149,7 +150,7 @@
                 dateStyle: "medium", timeStyle: "short"
               }).format(date);
               dateLabel.style.cssText = "color:#8be8ca;display:block;margin:-3px 0 8px";
-              link.append(title, url, dateLabel);
+              link.append(dateLabel);
             }
           }
           const snippet = document.createElement("p");
