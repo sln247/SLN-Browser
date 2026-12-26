@@ -354,6 +354,8 @@ def agent_search_query(task: str) -> str:
             if token.endswith(suffix) and len(token) - len(suffix) >= 3:
                 token = token[:-len(suffix)]
                 break
+        if token.isdigit():
+            continue
         if token not in tokens:
             tokens.append(token)
     return " ".join(tokens) or task
