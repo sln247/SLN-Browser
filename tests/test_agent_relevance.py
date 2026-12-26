@@ -17,10 +17,10 @@ class AgentRelevanceTests(unittest.TestCase):
 
     def test_bangla_task_keeps_complete_words_and_removes_instructions(self):
         task = (
-            "বর্তমান অর্থনৈতিক অবস্থা নিয়ে ৩টি নির্ভরযোগ্য ওয়েবসাইটে অনুসন্ধান করো। "
+            "বাংলাদেশের বর্তমান অর্থনৈতিক অবস্থা নিয়ে ৩টি নির্ভরযোগ্য ওয়েবসাইটে অনুসন্ধান করো। "
             "প্রতিটি সাইটের তথ্য পড়ো, গুরুত্বপূর্ণ তথ্য তুলনা করো এবং সূত্রসহ ফলাফল দাও।"
         )
-        self.assertEqual(agent_search_query(task), "অর্থনৈতিক অবস্থা")
+        self.assertEqual(agent_search_query(task), "বাংলাদেশ অর্থনৈতিক অবস্থা")
 
     def test_english_research_instructions_reduce_to_topic(self):
         self.assertEqual(
