@@ -66,7 +66,7 @@ def run_tinyfish_agent(url: str, goal: str) -> dict[str, Any]:
                     events.append({
                         "type": event_type or "UPDATE",
                         "status": str(event.get("status", ""))[:40],
-                        "message": str(event.get("message", event.get("detail", "")))[:500],
+                        "message": str(event.get("message", event.get("purpose", event.get("detail", ""))))[:500],
                     })
                 if event_type in {"COMPLETE", "ERROR", "FAILED"}:
                     terminal = event
@@ -107,8 +107,14 @@ def run_tinyfish_agent(url: str, goal: str) -> dict[str, Any]:
 
     if terminal is None:
         raise HTTPException(502, "TinyFish stream terminal result ছাড়াই শেষ হয়েছে।")
-    if str(terminal.get("type", "")).upper() in {"ERROR", "FAILED"}:
-        raise HTTPException(502, "TinyFish automation ব্যর্থ হয়েছে।")
+    terminal_status = str(terminal.get("status", "")).upper()
+    if terminal_status in {"FAILED", "CANCELLED"} or terminal.get("error"):
+        error = terminal.get("error")
+        if isinstance(error, dict):
+            message = str(error.get("message", error.get("code", "TinyFish automation ব্যর্থ হয়েছে।")))
+        else:
+            message = str(error or "TinyFish automation ব্যর্থ হয়েছে।")
+        raise HTTPException(502, message[:500])
     return {
         "provider": "tinyfish_tinyagent",
         "status": str(terminal.get("status", "COMPLETED")).lower(),
