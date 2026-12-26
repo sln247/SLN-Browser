@@ -112,7 +112,7 @@ async def _guard_route(route: Any) -> None:
             ("https" if scheme == "wss" else "http", parts.netloc, parts.path or "/", parts.query, "")
         )
         try:
-            validate_public_url(mapped)
+            await asyncio.to_thread(validate_public_url, mapped)
         except HTTPException:
             await route.abort()
             return
@@ -122,7 +122,7 @@ async def _guard_route(route: Any) -> None:
         await route.abort()
         return
     try:
-        validate_public_url(request_url)
+        await asyncio.to_thread(validate_public_url, request_url)
     except HTTPException:
         await route.abort()
         return
@@ -200,7 +200,7 @@ class InteractiveBrowserSession:
         }
 
     async def navigate(self, url: str) -> dict[str, Any]:
-        safe_url = validate_public_url(url)
+        safe_url = await asyncio.to_thread(validate_public_url, url)
         try:
             await self.page.goto(
                 safe_url,
@@ -224,13 +224,14 @@ async def _expire_sessions_locked() -> None:
     for session_id in expired:
         session = _sessions.pop(session_id)
         try:
-            await session.context.close()
+            async with session.lock:
+                await session.context.close()
         except Exception:
             pass
 
 
 async def create_interactive_session(url: str) -> dict[str, Any]:
-    safe_url = validate_public_url(url)
+    safe_url = await asyncio.to_thread(validate_public_url, url)
     status = interactive_browser_status()
     if not status["available"]:
         raise HTTPException(503, status["reason"] or "Interactive browser চালু নেই।")
@@ -382,7 +383,8 @@ async def close_interactive_session(session_id: str) -> bool:
     if session is None:
         return False
     try:
-        await session.context.close()
+        async with session.lock:
+            await session.context.close()
     except Exception:
         pass
     return True
@@ -395,7 +397,8 @@ async def shutdown_interactive_browser() -> None:
         _sessions.clear()
     for session in sessions:
         try:
-            await session.context.close()
+            async with session.lock:
+                await session.context.close()
         except Exception:
             pass
     if _playwright_manager is not None:
