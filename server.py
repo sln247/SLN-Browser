@@ -248,7 +248,7 @@ def query_terms(query: str) -> list[str]:
         "of", "to", "in", "on", "for", "with", "how", "what", "when",
     }
     return [
-        token for token in re.findall(r"[^\\W_]+", query.lower(), flags=re.UNICODE)
+        token for token in re.findall(r"[^\W_]+", query.lower(), flags=re.UNICODE)
         if len(token) > 1 and token not in ignored
     ]
 
