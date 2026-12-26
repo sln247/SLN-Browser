@@ -61,11 +61,19 @@ def create_run(task: str) -> str:
     return run_id
 
 
-def update_run_progress(run_id: str, steps: list[dict[str, Any]]) -> None:
-    """Persist bounded, user-visible steps while a run is still executing."""
+def update_run_progress(
+    run_id: str,
+    steps: list[dict[str, Any]],
+    pending_confirmation: dict[str, Any] | None = None,
+) -> None:
+    """Persist bounded, user-visible steps and an optional pending approval."""
     _initialize()
     payload = json.dumps(
-        {"steps": steps[-100:], "progress": True},
+        {
+            "steps": steps[-100:],
+            "progress": True,
+            "pending_confirmation": pending_confirmation,
+        },
         ensure_ascii=False,
         separators=(",", ":"),
     )
