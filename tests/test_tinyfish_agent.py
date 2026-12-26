@@ -1,5 +1,6 @@
 """Tests for the optional TinyFish TinyAgent adapter."""
 import os
+import requests
 import unittest
 from unittest.mock import Mock, patch
 
@@ -114,9 +115,6 @@ class TinyFishAgentTests(unittest.TestCase):
 
         result = run_tinyfish_agent("https://example.com", "Submit the form")
         self.assertEqual(result["events"][0]["message"], "Clicking submit button")
-
-
-import requests
 
 
     @patch.dict(os.environ, {}, clear=True)
