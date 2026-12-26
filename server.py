@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote_plus, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 import re
@@ -575,6 +575,7 @@ class BrowserFormRequest(BaseModel):
 
 class AgentPlanRequest(BaseModel):
     task: str = Field(min_length=3, max_length=1000)
+    browser_engine: Literal["local", "playwright_cdp"] = "local"
 
 
 class TinyFishAgentRequest(BaseModel):
@@ -841,8 +842,45 @@ def select_agent_candidates(
 
 
 def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
-    """Run a bounded, read-only task using SLN search and its HTML browser."""
+    """Run a task and always release interactive sessions created for this run."""
+    if payload.browser_engine == "playwright_cdp":
+        status = interactive_browser_status()
+        if not status["available"]:
+            raise HTTPException(503, status["reason"] or "SLN Interactive browser চালু নেই।")
+    interactive_sessions: list[str] = []
+    try:
+        return _agent_run_execute_inner(payload, interactive_sessions)
+    finally:
+        for session_id in dict.fromkeys(interactive_sessions):
+            try:
+                run_browser_coroutine(close_interactive_session(session_id), timeout=15)
+            except Exception:
+                pass
+
+
+def _agent_run_execute_inner(
+    payload: AgentPlanRequest,
+    interactive_sessions: list[str],
+) -> dict[str, Any]:
+    """Run a bounded, read-only task using the selected SLN browser backend."""
     task = payload.task.strip()
+
+    def open_agent_page(url: str) -> dict[str, Any]:
+        if payload.browser_engine == "playwright_cdp":
+            page = run_browser_coroutine(create_interactive_session(url), timeout=45)
+            session_id = page.get("session_id")
+            if isinstance(session_id, str):
+                interactive_sessions.append(session_id)
+            return page
+        return get_session().open(url)
+
+    def click_agent_link(session_id: str, index: int) -> dict[str, Any]:
+        if payload.browser_engine == "playwright_cdp":
+            return run_browser_coroutine(
+                click_interactive(session_id, index=index),
+                timeout=30,
+            )
+        return get_session(session_id).click(index)
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
     search_query = agent_search_query(task)
@@ -858,9 +896,14 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
             return search(SearchRequest(q=query, limit=min(5, max(1, limit))))["results"]
 
         def hybrid_open(url: str) -> dict[str, Any]:
-            return get_session().open(url)
+            return open_agent_page(url)
 
-        hybrid_result = run_hybrid_agent(task, hybrid_search, hybrid_open)
+        hybrid_result = run_hybrid_agent(
+            task,
+            hybrid_search,
+            hybrid_open,
+            click_fn=click_agent_link,
+        )
         if hybrid_result:
             hybrid_steps = [
                 {"action": "hybrid_planning", "status": "completed",
@@ -1000,7 +1043,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
         last_error: Exception | None = None
         for candidate_url in dict.fromkeys(variants):
             try:
-                page = get_session().open(candidate_url)
+                page = open_agent_page(candidate_url)
                 text = " ".join(page.get("text", "").split())
                 page_title = page.get("title") or item.get("title", "Untitled")
                 page_relevant = agent_page_is_relevant(search_query, page_title, text)
