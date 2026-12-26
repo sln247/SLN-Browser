@@ -10,12 +10,11 @@ from email.utils import parsedate_to_datetime
 import requests
 from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from browser_engine import close_session, get_session
 from agent_planner import build_agent_plan
-from tinyfish_agent import prepare_tinyfish_request, run_tinyfish_agent, stream_tinyfish_agent
 from playwright_backend import (
     click_interactive,
     close_interactive_session,
@@ -578,11 +577,6 @@ class AgentPlanRequest(BaseModel):
     browser_engine: Literal["local", "playwright_cdp"] = "local"
 
 
-class TinyFishAgentRequest(BaseModel):
-    url: str = Field(min_length=8, max_length=2048)
-    goal: str = Field(min_length=3, max_length=4000)
-
-
 class InteractiveBrowserNavigateRequest(BaseModel):
     url: str = Field(min_length=8, max_length=2048)
 
@@ -744,27 +738,6 @@ def browser_close_session(session_id: str) -> dict[str, Any]:
 def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
     """Return a transparent, bounded rule-based plan; no LLM is implied."""
     return build_agent_plan(payload.task)
-
-
-@app.post("/api/agent/tinyfish/run")
-def tinyfish_agent_run(payload: TinyFishAgentRequest) -> dict[str, Any]:
-    """Run a user-directed task through the optional TinyFish cloud agent."""
-    return run_tinyfish_agent(payload.url, payload.goal)
-
-
-@app.post("/api/agent/tinyfish/stream")
-def tinyfish_agent_stream(payload: TinyFishAgentRequest) -> StreamingResponse:
-    """Proxy TinyFish progress events to the browser as server-sent events."""
-    safe_url, api_key = prepare_tinyfish_request(payload.url, payload.goal)
-    return StreamingResponse(
-        stream_tinyfish_agent(safe_url, payload.goal, api_key),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
 
 
 def agent_needs_source_recovery(candidates: list[dict[str, str]], target_pages: int) -> bool:

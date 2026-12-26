@@ -59,10 +59,7 @@
   
     .workspace-form{display:grid;gap:10px;margin:14px 0}
     .workspace-form textarea{width:100%;box-sizing:border-box;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:#e6edf7;font:inherit;resize:vertical}
-    #agentEngine,#tinyfishUrl{width:100%;min-height:44px;padding:10px 12px;border:1px solid #30445a;border-radius:10px;background:#0b1421;color:#edf4fb;font:inherit}
-    #tinyfishUrlGroup{display:grid;gap:7px}
-    #tinyfishUrlGroup[hidden]{display:none}
-    #tinyfishUrlGroup small{color:var(--muted);line-height:1.5}
+    #agentEngine{width:100%;min-height:44px;padding:10px 12px;border:1px solid #30445a;border-radius:10px;background:#0b1421;color:#edf4fb;font:inherit}
     .workspace-form button,.workspace-output button{padding:11px 15px;border:1px solid var(--line);border-radius:10px;background:#176b59;color:white;font-weight:700}
     .workspace-form button:disabled{opacity:.55}
     .workspace-status{margin:12px 2px;color:var(--muted);overflow-wrap:anywhere}
@@ -70,7 +67,7 @@
     .workspace-source{display:block;margin:6px 0;color:#8be8ca;overflow-wrap:anywhere;font-size:12px}
 
 
-    /* SLN Workspace UI refresh — TinyFish-inspired information architecture */
+    /* SLN Browser workspace UI refresh */
     :root{color-scheme:dark;--bg:#0a101b;--panel:#111b2a;--panel-2:#162337;--muted:#91a2b8;--line:#26364a;--accent:#55d6ae;--text:#edf4fb;--radius:16px}
     body{background:radial-gradient(ellipse at 52% -18%,#1b3048 0,transparent 42%),var(--bg);color:var(--text)}
     main{width:min(1540px,100%);margin:0 auto;padding:24px 30px 44px 274px}
@@ -254,21 +251,15 @@
         <select id="agentEngine" aria-label="Browser engine">
           <option value="local">SLN Local · ফ্রি, HTML/PDF/DOCX (JavaScript ছাড়া)</option>
           <option value="playwright_cdp" disabled>SLN Interactive · JavaScript-enabled (CDP সংযোগ নেই)</option>
-          <option value="tinyfish">TinyFish Cloud · বাহ্যিক সার্ভিস (ক্রেডিট লাগে)</option>
         </select>
         <small id="agentEngineStatus" style="display:block;color:var(--muted);line-height:1.5;margin:7px 2px">Interactive browser capability পরীক্ষা করা হচ্ছে…</small>
-        <div id="tinyfishUrlGroup" hidden>
-          <label for="tinyfishUrl" style="color:var(--muted);font-size:13px">ওয়েবসাইটের URL</label>
-          <input id="tinyfishUrl" type="url" maxlength="2048" placeholder="https://example.com">
-          <small>এটি TinyFish-এর নিজস্ব cloud service—SLN-এর নিজস্ব ইঞ্জিন নয়। API key ও TinyFish wallet credit প্রয়োজন; ব্যবহার অনুযায়ী খরচ হতে পারে।</small>
-        </div>
         <textarea id="agentTask" rows="3" maxlength="1000" required placeholder="আপনি কী কাজ করতে চান?"></textarea>
         <button id="agentRunButton" type="submit">▶ কাজ শুরু করুন</button>
       </form>
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
-      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন HTML/PDF/DOCX পড়ে। SLN Interactive নির্বাচন করলে কনফিগার করা CDP browser দিয়ে JavaScript-rendered page পড়া, link follow ও scroll করা যায়; এই Agent mode read-only, form submit বা website পরিবর্তন করে না। TinyFish Cloud আলাদা বাহ্যিক সার্ভিস এবং wallet credit লাগে।</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন HTML/PDF/DOCX পড়ে। SLN Interactive নির্বাচন করলে কনফিগার করা CDP browser দিয়ে JavaScript-rendered page পড়া, link follow ও scroll করা যায়; এই Agent mode read-only, form submit বা website পরিবর্তন করে না। SLN কোনো TinyFish API, account বা cloud dependency ব্যবহার করে না।</p>
     </section>
 
     <section id="researchPage" class="page-view">
@@ -616,21 +607,12 @@
     }
     const agentTaskForm = document.getElementById("agentTaskForm");
     const agentEngine = document.getElementById("agentEngine");
-    const tinyfishUrlGroup = document.getElementById("tinyfishUrlGroup");
-    const tinyfishUrl = document.getElementById("tinyfishUrl");
     function updateAgentEngineHint() {
-      const useTinyFish = agentEngine.value === "tinyfish";
       const useInteractive = agentEngine.value === "playwright_cdp";
-      tinyfishUrlGroup.hidden = !useTinyFish;
-      tinyfishUrl.required = useTinyFish;
       const hint = document.getElementById("agentEngineStatus");
-      if (useTinyFish) {
-        hint.textContent = "বাহ্যিক TinyFish Cloud; API key ও wallet credit প্রয়োজন।";
-      } else if (useInteractive) {
-        hint.textContent = "SLN-এর নিজস্ব Playwright/CDP browser কনফিগার করা আছে; task শুরু হলে CDP connection পরীক্ষা হবে। Agent actions read-only থাকবে।";
-      } else {
-        hint.textContent = "SLN Local HTTP; ফ্রি ও হালকা, তবে JavaScript execute করে না।";
-      }
+      hint.textContent = useInteractive
+        ? "SLN-এর নিজস্ব Playwright/CDP browser কনফিগার করা আছে; task শুরু হলে CDP connection পরীক্ষা হবে। Agent actions read-only থাকবে।"
+        : "SLN Local HTTP; ফ্রি ও হালকা, তবে JavaScript execute করে না।";
     }
 
     async function loadAgentBrowserCapabilities() {
@@ -651,6 +633,7 @@
     }
     agentEngine.addEventListener("change", updateAgentEngineHint);
     loadAgentBrowserCapabilities();
+
     agentTaskForm.addEventListener("submit", async event => {
       event.preventDefault();
       const task = document.getElementById("agentTask").value.trim();
@@ -659,91 +642,25 @@
       const runStatus = document.getElementById("agentRunStatus");
       const runSteps = document.getElementById("agentRunSteps");
       const runFindings = document.getElementById("agentRunFindings");
-      const useTinyFish = agentEngine.value === "tinyfish";
       const useInteractive = agentEngine.value === "playwright_cdp";
-      const targetUrl = tinyfishUrl.value.trim();
-      if (useTinyFish && !targetUrl) {
-        runStatus.textContent = "TinyFish ব্যবহার করতে ওয়েবসাইটের URL দিন।";
-        tinyfishUrl.focus();
-        return;
-      }
       runButton.disabled = true;
-      runStatus.textContent = useTinyFish
-        ? "TinyFish Cloud browser কাজ করছে… (এতে credit খরচ হতে পারে)"
-        : useInteractive
-          ? "SLN Interactive browser দিয়ে JavaScript-rendered ওয়েবপেজ পড়া হচ্ছে…"
-          : "Agent পরিকল্পনা করছে এবং SLN Local HTTP দিয়ে ওয়েব উৎস পরীক্ষা করছে…";
+      runStatus.textContent = useInteractive
+        ? "SLN Interactive browser দিয়ে JavaScript-rendered ওয়েবপেজ পড়া হচ্ছে…"
+        : "Agent পরিকল্পনা করছে এবং SLN Local HTTP দিয়ে ওয়েব উৎস পরীক্ষা করছে…";
       runSteps.replaceChildren();
       runFindings.replaceChildren();
       try {
-        const response = await fetch(useTinyFish ? "/api/agent/tinyfish/stream" : "/api/agent/run", {
-          method:"POST", headers:{"Content-Type":"application/json"},
-          body:JSON.stringify(useTinyFish
-            ? {url:targetUrl,goal:task}
-            : {task,browser_engine:useInteractive ? "playwright_cdp" : "local"})
+        const response = await fetch("/api/agent/run", {
+          method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({
+            task,
+            browser_engine:useInteractive ? "playwright_cdp" : "local"
+          })
         });
         if (!response.ok) {
           const errorData = await response.json();
           throw new Error(errorData.detail || "Agent task failed");
-        }
-        if (useTinyFish) {
-          if (!response.body) throw new Error("এই ব্রাউজারে live stream সমর্থিত নয়।");
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = "";
-          let terminalEvent = null;
-          let streamError = "";
-          const stepHeading = document.createElement("h3");
-          stepHeading.textContent = "লাইভ Cloud browser অগ্রগতি";
-          runSteps.append(stepHeading);
-
-          const showEvent = frame => {
-            const dataLines = frame.split(/\r?\n/).filter(line => line.startsWith("data:"));
-            if (!dataLines.length) return;
-            const eventData = dataLines.map(line => line.slice(5).trimStart()).join("\n");
-            const cloudEvent = JSON.parse(eventData);
-            if (cloudEvent.type === "ERROR") {
-              streamError = cloudEvent.message || "TinyFish automation ব্যর্থ হয়েছে।";
-              runStatus.textContent = "সমস্যা: " + streamError;
-              return;
-            }
-            if (cloudEvent.type === "COMPLETE") {
-              terminalEvent = cloudEvent;
-              runStatus.textContent = "TinyFish অবস্থা: " + (cloudEvent.status || "সম্পন্ন") + (cloudEvent.run_id ? " · Run: " + cloudEvent.run_id : "");
-              return;
-            }
-            const line = document.createElement("p");
-            line.textContent = (cloudEvent.type || "UPDATE") + (cloudEvent.purpose ? " — " + cloudEvent.purpose : cloudEvent.message ? " — " + cloudEvent.message : "");
-            line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
-            runSteps.append(line);
-            runStatus.textContent = "TinyFish Cloud browser কাজ করছে…";
-          };
-
-          while (true) {
-            const chunk = await reader.read();
-            buffer += decoder.decode(chunk.value || new Uint8Array(), {stream:!chunk.done});
-            const frames = buffer.split(/\r?\n\r?\n/);
-            buffer = frames.pop() || "";
-            for (const frame of frames) showEvent(frame);
-            if (chunk.done) break;
-          }
-          if (buffer.trim()) showEvent(buffer);
-          if (streamError) throw new Error(streamError);
-          if (!terminalEvent) throw new Error("TinyFish stream চূড়ান্ত ফলাফল ছাড়াই শেষ হয়েছে।");
-          if (terminalEvent.status !== "COMPLETED") {
-            const detail = terminalEvent.error && (terminalEvent.error.message || terminalEvent.error.code);
-            throw new Error(detail || "TinyFish automation " + String(terminalEvent.status || "ব্যর্থ") + " হয়েছে।");
-          }
-          const resultPanel = document.createElement("article");
-          resultPanel.className = "result";
-          const resultTitle = document.createElement("strong");
-          resultTitle.textContent = "TinyFish-এর ফলাফল";
-          const resultBody = document.createElement("pre");
-          resultBody.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;color:#d1dae7;font:13px/1.6 inherit";
-          resultBody.textContent = typeof terminalEvent.result === "string" ? terminalEvent.result : JSON.stringify(terminalEvent.result ?? {}, null, 2);
-          resultPanel.append(resultTitle, resultBody);
-          runFindings.append(resultPanel);
-          return;
         }
         const data = await response.json();
         runStatus.textContent = "অবস্থা: " + data.status + " · " + data.planner;

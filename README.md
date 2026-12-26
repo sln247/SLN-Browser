@@ -65,9 +65,9 @@ New endpoints:
 - `POST /api/agent/plan` — JSON: `{"task":"Open https://example.com and inspect the page"}`
 - `POST /api/agent/run` — JSON: `{"task":"Research a topic or open https://example.com"}`; searches when no URL is supplied, then reads a bounded set of public pages through the selected SLN browser engine and returns extracted source snippets and step status.
 
-**Important limitations:** this is an HTTP/HTML engine, not a full graphical browser. It does not execute page JavaScript, render pixels, scroll a viewport, or interact with JavaScript-only controls. The first bounded Agent runner can execute a limited read-only sequence: search (when no URL is supplied), open up to three public HTML pages, extract text, and return source URLs plus step status. It is rule-based, not LLM-driven; it does not execute JavaScript, log in, submit forms, or perform actions that modify websites. Private/local network destinations are blocked. Browser sessions are in-memory and are lost when the server restarts.
+**Important limitations:** SLN Local is an HTTP/HTML/document reader, not a graphical browser; it does not execute page JavaScript, render pixels or scroll a viewport. When the optional SLN Interactive CDP backend is configured, the Agent can use an isolated Chromium context to render JavaScript pages, follow links and scroll. The Agent remains read-only in both modes: it does not log in, fill or submit forms, purchase, post, delete or modify websites. AI-directed planning requires an optional OpenAI/Gemini provider key; without one, SLN uses its deterministic rule-based fallback. Private/local network destinations are blocked. Interactive browser sessions are bounded and closed after each Agent run.
 
-The SLN Local engine does not use TinyFish and does not require a TinyFish account/API key. A separate optional TinyFish Cloud adapter is documented below; it delegates browser execution to TinyFish and may consume wallet credit.
+SLN Browser does not use TinyFish APIs, accounts, SDKs or cloud dependencies. TinyFish is used only as a public product/architecture research reference; SLN's browser and Agent runtime are implemented independently.
 
 
 ## Persistent Agent run history
@@ -79,7 +79,7 @@ Agent runs are now recorded in a local SQLite database using Python's standard l
 - `GET /api/agent/history/{run_id}` returns one saved run and its result.
 - Set `SLN_AGENT_DB` to choose a database path; the default is `sln_agent.sqlite3`.
 
-This adds durable run history, not yet resumable execution or long-term semantic memory. The current Agent remains rule-based and read-only. Run tests with `python -m unittest discover -s tests -v`.
+This adds durable run history, not yet resumable execution or long-term semantic memory. The Agent uses Hybrid AI planning when an optional provider is configured; otherwise it falls back to the deterministic rule planner. Both paths remain read-only. Run tests with `python -m unittest discover -s tests -v`.
 
 
 ## Agent document extraction
@@ -122,7 +122,7 @@ from an opened page). It can inspect tool results and choose a next step, rather
 following only the fixed Rule Planner sequence.
 
 The deterministic Rule-Based Planner remains in place as the safety controller and fallback.
-The model cannot make arbitrary network requests or execute JavaScript. The current limits
+The model cannot make arbitrary network requests, execute arbitrary code or inject JavaScript. When SLN Interactive is selected, the isolated browser itself executes the website's JavaScript to render the page. The current limits
 are four model turns, six tool calls, four opened pages, at most three concurrent page
 workers, and 14,000 characters of collected page evidence. URL validation, redirect validation, response-size limits and request timeouts
 remain enforced by the Browser Engine. The model is not allowed to log in, submit forms,
@@ -132,14 +132,15 @@ The Hybrid AI path supports OpenAI Responses function calling and Gemini Interac
 
 ### Hybrid Agent: safe follow-link navigation
 
-The Hybrid AI Planner can now call `click_link` after `open_page` to follow a numbered
-link extracted from that same browser session. The model must reuse the returned
-`session_id` and link `index`; the existing Browser Engine performs the navigation
-and validates the destination and redirects. Followed pages count toward the same
-four-page and six-tool-call limits, and only a small list of link labels is sent back
-to the model. This remains read-only HTTP navigation: no JavaScript execution,
-login, form submission, or website mutation. The feature is covered by mocked unit
-tests; a live OpenAI API session and Android/Termux runtime still require testing.
+The Hybrid AI Planner can call `click_link` after `open_page` to follow a numbered
+link extracted from that same browser session. When SLN Interactive is selected, it
+can also call `scroll_page` to reveal lazy-loaded content. The model reuses the returned
+`session_id` and link `index`; the selected Browser Engine validates the destination
+and redirects. Followed pages count toward the same four-page and six-tool-call limits,
+and only bounded page evidence is sent back to the model. The workflow remains read-only:
+no login, form submission, or website mutation. With SLN Local, navigation is HTTP/HTML;
+with SLN Interactive, the browser renders JavaScript pages. The feature is covered by
+mocked unit tests; a live CDP browser and Android/Termux runtime still require testing.
 
 
 ## Optional SLN Interactive Browser (Playwright/CDP)
@@ -170,32 +171,9 @@ Playwright's CDP connection supports Chromium-based browsers. It is lower-fideli
 - [TinyFish product/API research and implementation roadmap](TINYFISH_RESEARCH_AND_ROADMAP.md)
 - [Open-source source-code and license audit](OPEN_SOURCE_CODE_AUDIT.md)
 
-## Optional TinyFish TinyAgent integration
+## TinyFish API policy
 
-SLN can delegate a user-directed website task to the official TinyFish TinyAgent cloud API. This enables JavaScript-rendered pages and real browser actions such as navigation, clicking, scrolling and form interaction without installing Chromium in Android/Termux.
-
-Set `TINYFISH_API_KEY` in the server environment (never in frontend code or Git). The integration uses the official SSE endpoint `https://agent.tinyfish.ai/v1/automation/run-sse` and the `X-API-Key` header. No TinyFish SDK or extra Python dependency is required.
-
-Example:
-
-```bash
-export TINYFISH_API_KEY="your_api_key"
-```
-
-Call `POST /api/agent/tinyfish/run` with JSON:
-
-```json
-{"url":"https://example.com","goal":"Open the page, inspect its main content and return a short summary."}
-```
-
-The endpoint returns the terminal result and a bounded list of progress events. It validates public HTTP/HTTPS URLs, keeps the API key server-side, applies request and response limits, and reports missing keys, credit errors, rate limits and timeouts. TinyFish usage is metered by the user's TinyFish account; live execution requires a valid key and available credits. In the AI Agent workspace, choose **TinyFish Cloud** to enter the target URL and run the natural-language goal; choose **SLN Local** to use the existing no-key workflow. Unit tests mock the HTTP response; a live API run requires the user's own TinyFish key.
-
-
-### TinyFish live progress
-
-The Agent workspace uses `POST /api/agent/tinyfish/stream` when TinyFish Cloud is selected. This endpoint proxies the official TinyAgent SSE stream to the browser, so STARTED, PROGRESS, HEARTBEAT, and COMPLETE events can be shown while the task is running. The original JSON endpoint `POST /api/agent/tinyfish/run` remains available for API clients that prefer a single final response. API keys remain server-side; no credentials are sent to the browser.
-
-
+SLN Browser intentionally does **not** call TinyFish APIs or require a TinyFish account, API key, wallet credit, SDK or hosted browser. TinyFish's public product/API analysis is documented in [TINYFISH_RESEARCH_AND_ROADMAP.md](TINYFISH_RESEARCH_AND_ROADMAP.md); the production browser/agent functionality is being implemented independently in SLN.
 ## Structured extraction and source comparison
 
 When the optional Hybrid AI Planner is enabled, extraction and comparison tasks can return a structured field report alongside the narrative answer. Each field records values separately by opened source URL, includes a verbatim evidence quote, and is marked as consistent, conflicting, or not found. The server accepts only URLs opened during the current run and validates each quote and value against captured page text. The report is bounded to 12 fields and four source values per field; unsupported or missing values are not filled in. The UI displays evidence and source links in the AI Agent, Data Extractor, and Compare workspaces. Unit tests mock provider calls; live provider accuracy still requires user-side testing.
