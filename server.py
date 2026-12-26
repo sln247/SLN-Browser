@@ -550,6 +550,57 @@ def agent_needs_source_recovery(candidates: list[dict[str, str]], target_pages: 
     return len(hosts) < min(target_pages, 4)
 
 
+def select_agent_candidates(
+    candidates: list[dict[str, str]],
+    search_query: str,
+    target_pages: int,
+    is_direct_url: bool = False,
+) -> tuple[list[dict[str, str]], dict[str, int]]:
+    """Choose bounded, unique HTTP(S) URLs and report why candidates were skipped."""
+    budget = 1 if is_direct_url else min(12, max(target_pages * 2, target_pages))
+    query_is_english = bool(re.search(r"[a-z]", search_query.lower()))
+    selected: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    host_counts: dict[str, int] = {}
+    stats = {
+        "budget": budget,
+        "invalid": 0,
+        "duplicate": 0,
+        "bangla_wikipedia": 0,
+        "domain_limit": 0,
+    }
+
+    for item in candidates:
+        url = (item.get("url") or "").strip()
+        try:
+            parts = urlsplit(url)
+            host = (parts.hostname or "").lower().removeprefix("www.")
+            url_key = normalize_url(url)
+        except ValueError:
+            stats["invalid"] += 1
+            continue
+        if parts.scheme.lower() not in {"http", "https"} or not host or not url_key:
+            stats["invalid"] += 1
+            continue
+        if url_key in seen_urls:
+            stats["duplicate"] += 1
+            continue
+        if query_is_english and host == "bn.wikipedia.org":
+            stats["bangla_wikipedia"] += 1
+            continue
+        host_limit = 1 if host.endswith("wikipedia.org") else 2
+        if host_counts.get(host, 0) >= host_limit:
+            stats["domain_limit"] += 1
+            continue
+
+        seen_urls.add(url_key)
+        host_counts[host] = host_counts.get(host, 0) + 1
+        selected.append(item)
+        if len(selected) >= budget:
+            break
+    return selected, stats
+
+
 def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
     """Run a bounded, read-only task using SLN search and its HTML browser."""
     task = payload.task.strip()
@@ -628,32 +679,31 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
                 except HTTPException as exc:
                     steps.append({"action": "search_retry", "status": "failed", "detail": str(exc.detail)})
 
+    query_is_english = bool(re.search(r"[a-z]", search_query.lower()))
+    # Select browser candidates separately so every rejection is observable.
+    unique_candidates, selection_stats = select_agent_candidates(
+        candidates, search_query, target_pages, is_direct_url
+    )
+    steps.append({
+        "action": "select_candidates",
+        "status": "completed" if unique_candidates else "failed",
+        "detail": (
+            f'{len(candidates)}টি সার্চ ফলাফল পরীক্ষা; '
+            f'{len(unique_candidates)}টি URL Browser-এর জন্য নির্বাচিত; '
+            f'বাদ: invalid={selection_stats["invalid"]}, duplicate={selection_stats["duplicate"]}, '
+            f'বাংলা-Wikipedia={selection_stats["bangla_wikipedia"]}, '
+            f'domain-limit={selection_stats["domain_limit"]}; '
+            f'সীমা {selection_stats["budget"]}'
+        ),
+    })
+    if not unique_candidates:
+        errors.append(
+            "Candidate selection produced zero browser URLs "
+            f"(checked={len(candidates)}, stats={selection_stats})"
+        )
+
     # Read candidates in small waves. Stop as soon as the requested number
     # of relevant pages is collected, rather than opening every search result.
-    unique_candidates: list[dict[str, str]] = []
-    seen_candidate_urls: set[str] = set()
-    host_counts: dict[str, int] = {}
-    candidate_budget = 1 if is_direct_url else min(12, max(target_pages * 2, target_pages))
-    query_is_english = bool(re.search(r"[a-z]", search_query.lower()))
-    for item in candidates:
-        url = item.get("url", "")
-        url_key = normalize_url(url)
-        host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
-        if not url_key or url_key in seen_candidate_urls or not host:
-            continue
-        # Avoid repeatedly opening many pages from one provider/domain.
-        # Bengali Wikipedia is especially noisy for English-language queries.
-        if query_is_english and host == "bn.wikipedia.org":
-            continue
-        is_wikipedia = host.endswith("wikipedia.org")
-        host_limit = 1 if is_wikipedia else 2
-        if host_counts.get(host, 0) >= host_limit:
-            continue
-        seen_candidate_urls.add(url_key)
-        host_counts[host] = host_counts.get(host, 0) + 1
-        unique_candidates.append(item)
-        if len(unique_candidates) >= candidate_budget:
-            break
 
     def read_candidate(item: dict[str, str]) -> dict[str, Any]:
         original_url = item["url"]
@@ -760,7 +810,7 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
                                 search_query, candidate.get("title", ""), candidate.get("snippet", "")
                             )):
                         continue
-                    if query_is_english and candidate_host == "bn.wikipedia.org":
+                    if bool(re.search(r"[a-z]", search_query.lower())) and candidate_host == "bn.wikipedia.org":
                         continue
                     if candidate_host.endswith("wikipedia.org") and candidate_host in attempted_hosts:
                         continue
