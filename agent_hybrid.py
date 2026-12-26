@@ -94,7 +94,7 @@ def run_hybrid_agent(
         return None
 
     input_items: list[Any] = (
-        [{"role": "user", "parts": [{"text": clean_task}]}]
+        [{"type": "user_input", "content": [{"type": "text", "text": clean_task}]}]
         if provider == "gemini"
         else [{"role": "user", "content": clean_task}]
     )
@@ -324,7 +324,7 @@ def run_hybrid_agent(
                 input_items.append({
                     "type": "function_result",
                     "name": str(call.get("name", "")),
-                    "call_id": str(call.get("call_id", "")),
+                    "call_id": str(call.get("id", call.get("call_id", ""))),
                     "result": [{
                         "type": "text",
                         "text": json.dumps(result, ensure_ascii=False),
