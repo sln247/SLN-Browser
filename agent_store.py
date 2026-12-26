@@ -84,7 +84,7 @@ def update_run_progress(run_id: str, steps: list[dict[str, Any]]) -> None:
 
 def finish_run(run_id: str, status: str, result: dict[str, Any]) -> None:
     _initialize()
-    allowed = {"completed", "partial", "failed"}
+    allowed = {"completed", "partial", "failed", "cancelled"}
     final_status = status if status in allowed else "failed"
     payload = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     # Keep the database bounded even if an upstream tool returns an unexpectedly large payload.
