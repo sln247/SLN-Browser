@@ -39,6 +39,7 @@ _AGENT_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _AGENT_APPROVAL_EVENTS: dict[str, threading.Event] = {}
 _AGENT_PENDING_ACTIONS: dict[str, dict[str, Any]] = {}
 _AGENT_APPROVAL_DECISIONS: dict[str, bool | None] = {}
+_AGENT_REJECTED_APPROVALS: set[str] = set()
 AGENT_APPROVAL_TIMEOUT_SECONDS = 120
 
 
@@ -983,6 +984,9 @@ def _agent_run_execute_inner(
         check_cancelled()
         if not run_id:
             return {"approved": False, "reason": "Background approval is unavailable."}
+        with _AGENT_CANCEL_LOCK:
+            if run_id in _AGENT_REJECTED_APPROVALS:
+                return {"approved": False, "reason": "User rejected form submission; do not ask again."}
         if payload.browser_engine != "playwright_cdp" or session_id not in agent_sessions:
             raise HTTPException(403, "শুধু এই run-এর Interactive browser session অনুমোদিত।")
         details = browser_backend.inspect_form_submit(session_id, selector)
@@ -1028,6 +1032,8 @@ def _agent_run_execute_inner(
             decision = _AGENT_APPROVAL_DECISIONS.pop(run_id, None)
             _AGENT_PENDING_ACTIONS.pop(run_id, None)
         if decision is not True:
+            with _AGENT_CANCEL_LOCK:
+                _AGENT_REJECTED_APPROVALS.add(run_id)
             steps.append({
                 "action": "approval_rejected",
                 "status": "skipped",
@@ -1499,6 +1505,7 @@ def _execute_agent_background(
             _AGENT_APPROVAL_EVENTS.pop(run_id, None)
             _AGENT_PENDING_ACTIONS.pop(run_id, None)
             _AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+            _AGENT_REJECTED_APPROVALS.discard(run_id)
 
 
 @app.post("/api/agent/start", status_code=202)
@@ -1516,6 +1523,7 @@ def agent_start(
         _AGENT_CANCEL_EVENTS[run_id] = cancel_event
         _AGENT_APPROVAL_EVENTS[run_id] = threading.Event()
         _AGENT_APPROVAL_DECISIONS[run_id] = None
+        _AGENT_REJECTED_APPROVALS.discard(run_id)
     background_tasks.add_task(
         _execute_agent_background, run_id, payload, cancel_event
     )
@@ -1553,6 +1561,7 @@ def agent_resume(
         _AGENT_CANCEL_EVENTS[new_run_id] = cancel_event
         _AGENT_APPROVAL_EVENTS[new_run_id] = threading.Event()
         _AGENT_APPROVAL_DECISIONS[new_run_id] = None
+        _AGENT_REJECTED_APPROVALS.discard(new_run_id)
     background_tasks.add_task(
         _execute_agent_background,
         new_run_id,
