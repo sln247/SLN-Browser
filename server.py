@@ -374,6 +374,15 @@ def agent_page_is_relevant(query: str, title: str, text: str) -> bool:
     return title_hits >= 2 or (title_hits >= 1 and body_hits >= 2) or body_hits >= 5
 
 
+def agent_run_status(findings_count: int, error_count: int) -> str:
+    """A full three-source collection succeeds even if surplus candidates fail."""
+    if findings_count <= 0:
+        return "failed"
+    if findings_count >= 3 or error_count == 0:
+        return "completed"
+    return "partial"
+
+
 def make_summary(results: list[dict[str, str]]) -> str:
     """Create a transparent extractive overview; this is not AI-generated."""
     snippets = []
@@ -636,7 +645,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
 
     if not findings:
         return {
-            "task": task, "planner": "SLN Rule Agent v0.2", "status": "failed",
+            "task": task, "planner": "SLN Rule Agent v0.2", "status": agent_run_status(0, len(errors)),
             "steps": steps, "findings": [], "errors": errors,
             "note": "কোনো ওয়েবপেজ পড়া যায়নি। এটি read-only HTML agent; JavaScript চালায় না।"
         }
@@ -644,7 +653,7 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     return {
         "task": task,
         "planner": "SLN Rule Agent v0.2",
-        "status": "completed" if not errors else "partial",
+        "status": agent_run_status(len(findings), len(errors)),
         "steps": steps,
         "findings": findings,
         "errors": errors,
