@@ -805,7 +805,7 @@
         note.style.cssText = "color:var(--muted);font-size:12px;line-height:1.6";
         note.textContent = data.note || "";
         runFindings.append(note);
-        if (["cancelled", "partial"].includes(data.status) && data.run_id) {
+        if (["cancelled", "partial", "failed"].includes(data.status) && data.run_id) {
           const resumeButton = document.createElement("button");
           resumeButton.type = "button";
           resumeButton.textContent = "↻ আগের জায়গা থেকে কাজ চালিয়ে যান";
