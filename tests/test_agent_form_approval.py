@@ -111,6 +111,7 @@ class AgentFormApprovalTests(unittest.TestCase):
                 payload, run_id=run_id, cancel_event=cancel_event
             )
 
+        thread = None
         try:
             with patch.dict(os.environ, {}, clear=True):
                 with patch("server.interactive_browser_status", return_value={
@@ -133,15 +134,18 @@ class AgentFormApprovalTests(unittest.TestCase):
                                     self.assertIsNotNone(pending, "Agent did not publish a pending approval")
                                     self.assertEqual(pending["action_url"], "https://example.com/contact/send")
                                     self.assertEqual(pending["method"], "POST")
-                                    with patch("server.read_run", return_value={"status": "running"}):
-                                        response = server.agent_approval(
-                                            run_id,
-                                            server.AgentApprovalRequest(
-                                                request_id=pending["request_id"],
-                                                decision=decision,
-                                            ),
-                                        )
-                                    self.assertEqual(response["status"], "approved" if decision == "approve" else "rejected")
+                                    if decision == "cancel":
+                                        cancel_event.set()
+                                    else:
+                                        with patch("server.read_run", return_value={"status": "running"}):
+                                            response = server.agent_approval(
+                                                run_id,
+                                                server.AgentApprovalRequest(
+                                                    request_id=pending["request_id"],
+                                                    decision=decision,
+                                                ),
+                                            )
+                                        self.assertEqual(response["status"], "approved" if decision == "approve" else "rejected")
                                     thread.join(timeout=10)
                                     self.assertFalse(thread.is_alive(), "Agent did not resume after approval decision")
             result = result_box["result"]
@@ -149,6 +153,8 @@ class AgentFormApprovalTests(unittest.TestCase):
         finally:
             cancel_event.set()
             approval_event.set()
+            if thread is not None and thread.is_alive():
+                thread.join(timeout=3)
             with server._AGENT_CANCEL_LOCK:
                 server._AGENT_CANCEL_EVENTS.pop(run_id, None)
                 server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
@@ -165,6 +171,12 @@ class AgentFormApprovalTests(unittest.TestCase):
         self.assertEqual(selector, "#send")
         self.assertTrue(confirmed)
         self.assertEqual(expected["action_url"], "https://example.com/contact/send")
+        self.assertEqual(backend.closed, [backend.session_id])
+
+    def test_cancelled_while_waiting_for_approval_never_submits(self):
+        result, backend = self._run_with_decision("cancel")
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(backend.submit_calls, [])
         self.assertEqual(backend.closed, [backend.session_id])
 
     def test_rejected_form_is_never_submitted(self):
