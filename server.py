@@ -533,14 +533,20 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
             ranked_candidates = []
             for position, candidate in enumerate(candidates):
                 score = agent_relevance_score(
-                    task, candidate.get("title", ""),
+                    search_query, candidate.get("title", ""),
                     candidate.get("snippet", ""),
                 )
-                if score >= 3:
-                    ranked_candidates.append((score, position, candidate))
+                ranked_candidates.append((score, position, candidate))
             ranked_candidates.sort(key=lambda row: (-row[0], row[1]))
-            candidates = [row[2] for row in ranked_candidates]
-            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল যাচাই; {len(candidates)}টি প্রাসঙ্গিক সম্ভাব্য উৎস; সর্বোচ্চ ৩টি সফল পেজ সংগ্রহ করা হবে'})
+            # Search providers may return sparse snippets. Do not discard every
+            # result before opening pages; use relevance for ordering, then
+            # validate the actual page content after extraction.
+            positive_candidates = [row for row in ranked_candidates if row[0] > 0]
+            if positive_candidates:
+                candidates = [row[2] for row in positive_candidates[:10]]
+            else:
+                candidates = [row[2] for row in ranked_candidates[:8]]
+            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল যাচাই; {len(candidates)}টি উৎস পেজে যাচাইয়ের জন্য বাছাই; সর্বোচ্চ ৩টি সফল পেজ সংগ্রহ করা হবে'})
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
