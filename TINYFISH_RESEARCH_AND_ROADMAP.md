@@ -127,7 +127,7 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 - Added Browser-workspace controls for navigation, link following, field fill, click, scroll and screenshots when the backend is configured.
 - The Agent now routes its bounded `open_page`, `open_pages`, `click_link` and optional `scroll_page` tools through the selected HTTP or Playwright backend; scroll is advertised only when the interactive backend is configured.
 - The Agent's Playwright path is read-only; per-page sessions are closed after extraction and all remaining sessions are closed in a final cleanup path.
-- A formal common backend Protocol and broader backend contract tests remain outstanding.
+- Added a formal synchronous `BrowserBackend` Protocol and explicit Local HTTP / Playwright CDP adapters in `browser_backends.py`; contract tests verify engine selection and delegation. Browser workspace's direct control endpoints still use the interactive backend API and can be consolidated in a later pass.
 
 ### Phase 2 — real browser execution (implementation in progress)
 - Added an optional Playwright 1.66.1 client that connects to a server-configured Chromium CDP endpoint.
