@@ -884,9 +884,12 @@ def _agent_run_execute(
         def progress_callback(steps: list[dict[str, str]]) -> None:
             if not run_id:
                 return
-            # A transient history-store issue must not abort a browser task.
+            with _AGENT_CANCEL_LOCK:
+                pending = _AGENT_PENDING_ACTIONS.get(run_id)
+                pending_snapshot = dict(pending) if pending else None
+            # A transient history-store issue must not abort read-only browser work.
             try:
-                update_run_progress(run_id, steps)
+                update_run_progress(run_id, steps, pending_snapshot)
             except Exception:
                 pass
 
@@ -929,7 +932,7 @@ def _agent_run_execute_inner(
     cancel_event: threading.Event | None = None,
     resume_findings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Run a bounded, non-submitting task using the selected SLN browser backend."""
+    """Run a bounded task; any form submission pauses for explicit user approval."""
     task = payload.task.strip()
 
     def open_agent_page(url: str) -> dict[str, Any]:
@@ -970,6 +973,74 @@ def _agent_run_execute_inner(
         if session_id not in agent_sessions:
             raise HTTPException(403, "এই Agent run-এর তৈরি নয় এমন browser session ব্যবহার করা যাবে না।")
         return browser_backend.fill_field(session_id, selector, text_to_fill)
+
+    def request_agent_form_submit(
+        session_id: str, selector: str
+    ) -> dict[str, Any]:
+        check_cancelled()
+        if not run_id:
+            return {"approved": False, "reason": "Background approval is unavailable."}
+        if payload.browser_engine != "playwright_cdp" or session_id not in agent_sessions:
+            raise HTTPException(403, "শুধু এই run-এর Interactive browser session অনুমোদিত।")
+        details = browser_backend.inspect_form_submit(session_id, selector)
+        with _AGENT_CANCEL_LOCK:
+            approval_event = _AGENT_APPROVAL_EVENTS.get(run_id)
+            if approval_event is None:
+                return {"approved": False, "reason": "Approval control is unavailable."}
+            if run_id in _AGENT_PENDING_ACTIONS:
+                raise HTTPException(409, "আগের form approval request এখনো অপেক্ষমাণ।")
+            request_id = uuid.uuid4().hex
+            pending = {
+                "request_id": request_id,
+                "page_url": details["page_url"],
+                "action_url": details["action_url"],
+                "method": details["method"],
+                "submit_label": details["submit_label"],
+                "form_summary": details["form_summary"],
+            }
+            _AGENT_PENDING_ACTIONS[run_id] = pending
+            _AGENT_APPROVAL_DECISIONS[run_id] = None
+            approval_event.clear()
+        steps.append({
+            "action": "approval_required",
+            "status": "running",
+            "detail": "Form submit করার আগে ব্যবহারকারীর অনুমোদনের জন্য অপেক্ষা করছে",
+        })
+        try:
+            update_run_progress(run_id, list(steps), pending)
+        except Exception:
+            with _AGENT_CANCEL_LOCK:
+                _AGENT_PENDING_ACTIONS.pop(run_id, None)
+                _AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+            progress_callback(list(steps))
+            return {"approved": False, "reason": "Approval request সংরক্ষণ করা যায়নি; form submit করা হয়নি।"}
+
+        deadline = time.monotonic() + AGENT_APPROVAL_TIMEOUT_SECONDS
+        while not approval_event.wait(0.25):
+            check_cancelled()
+            if time.monotonic() >= deadline:
+                break
+        check_cancelled()
+        with _AGENT_CANCEL_LOCK:
+            decision = _AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+            _AGENT_PENDING_ACTIONS.pop(run_id, None)
+        if decision is not True:
+            steps.append({
+                "action": "approval_rejected",
+                "status": "skipped",
+                "detail": "Form submit অনুমোদিত হয়নি বা অনুমোদনের সময়সীমা শেষ হয়েছে",
+            })
+            progress_callback(list(steps))
+            return {"approved": False, "reason": "User rejected or approval timed out."}
+        check_cancelled()
+        page = browser_backend.submit_form(session_id, selector, confirmed=True)
+        steps.append({
+            "action": "form_submitted",
+            "status": "completed",
+            "detail": f"{details['method']} form user approval-এর পর submit করা হয়েছে",
+        })
+        progress_callback(list(steps))
+        return {"approved": True, "page": page}
 
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
@@ -1018,6 +1089,7 @@ def _agent_run_execute_inner(
             click_fn=click_agent_link,
             scroll_fn=scroll_agent_page if payload.browser_engine == "playwright_cdp" else None,
             fill_fn=fill_agent_field if payload.browser_engine == "playwright_cdp" else None,
+            form_submit_fn=request_agent_form_submit if payload.browser_engine == "playwright_cdp" else None,
             cancel_check=check_cancelled,
             progress_callback=progress_callback,
         )
