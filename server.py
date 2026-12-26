@@ -315,6 +315,26 @@ def filter_relevant_results(
     return [item for _, _, item in scored]
 
 
+def agent_relevance_score(query: str, title: str, text: str) -> int:
+    """Score whether a candidate page actually addresses the requested topic."""
+    terms = _normalized_query_tokens(query)
+    question_words = {
+        "কয়টি", "কত", "কি", "কী", "কেন", "কিভাবে", "কীভাবে",
+        "এবং", "অথবা", "বল", "বলো", "জানাও", "দাও",
+        "what", "which", "who", "when", "where", "why", "how", "many",
+        "much", "tell", "list", "explain",
+    }
+    terms = {term for term in terms if term not in question_words and len(term) > 1}
+    if not terms:
+        return 0
+    title_terms = _normalized_query_tokens(title)
+    text_terms = _normalized_query_tokens(text[:12000])
+    title_hits = len(terms & title_terms)
+    body_hits = len(terms & text_terms)
+    # A title match is important; body-only incidental mentions are insufficient.
+    return title_hits * 6 + min(body_hits, 12)
+
+
 def make_summary(results: list[dict[str, str]]) -> str:
     """Create a transparent extractive overview; this is not AI-generated."""
     snippets = []
@@ -466,16 +486,32 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
     else:
         steps.append({"action": "search", "status": "running", "detail": "SLN-এর বিদ্যমান Search Engine দিয়ে উৎস খোঁজা"})
         try:
-            search_data = search(SearchRequest(q=task, limit=8))
+            search_data = search(SearchRequest(q=task, limit=20))
             candidates = search_data["results"]
-            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি সার্চ ফলাফল; সর্বোচ্চ ৩টি সফল পেজ সংগ্রহ করা হবে'})
+            # Rank and discard candidates with no meaningful title/snippet overlap.
+            ranked_candidates = []
+            for position, candidate in enumerate(candidates):
+                score = agent_relevance_score(
+                    task, candidate.get("title", ""),
+                    candidate.get("snippet", ""),
+                )
+                if score > 0:
+                    ranked_candidates.append((score, position, candidate))
+            ranked_candidates.sort(key=lambda row: (-row[0], row[1]))
+            candidates = [row[2] for row in ranked_candidates]
+            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি ফলাফল যাচাই; {len(candidates)}টি প্রাসঙ্গিক সম্ভাব্য উৎস; সর্বোচ্চ ৩টি সফল পেজ সংগ্রহ করা হবে'})
         except HTTPException as exc:
             raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
 
+    seen_candidate_urls: set[str] = set()
     for item in candidates:
         if len(findings) >= 3:
             break
         original_url = item["url"]
+        url_key = normalize_url(original_url)
+        if not url_key or url_key in seen_candidate_urls:
+            continue
+        seen_candidate_urls.add(url_key)
         # Wikimedia mobile hostnames sometimes reject automated HTTP clients.
         # Retry the equivalent desktop URL before moving to the next search result.
         url_variants = [original_url]
@@ -497,8 +533,15 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
             steps.append({"action": "extract", "status": "failed", "detail": f'{original_url}: {detail}'})
             continue
         text = " ".join(page.get("text", "").split())
+        page_title = page.get("title") or item.get("title", "Untitled")
+        content_score = agent_relevance_score(task, page_title, text)
+        if content_score <= 0:
+            detail = f'বিষয়ের সঙ্গে যথেষ্ট মিল নেই: {page_title}'
+            errors.append(f'{original_url}: {detail}')
+            steps.append({"action": "extract", "status": "skipped", "detail": detail})
+            continue
         findings.append({
-            "title": page.get("title") or item.get("title", "Untitled"),
+            "title": page_title,
             "url": page.get("url", original_url),
             "source": item.get("source", "Direct URL"),
             "snippet": text[:1800] or item.get("snippet", ""),
