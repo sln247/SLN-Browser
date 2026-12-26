@@ -32,7 +32,7 @@ class AgentSearchRelevanceTests(unittest.TestCase):
 class PdfExtractionTests(unittest.TestCase):
     def test_invalid_pdf_is_rejected_with_clear_error(self):
         with self.assertRaises(HTTPException) as context:
-            extract_pdf(b\"not a pdf\")
+            extract_pdf(b"not a pdf")
         self.assertEqual(context.exception.status_code, 422)
 
 
