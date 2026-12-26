@@ -353,10 +353,20 @@
         const stepHeading = document.createElement("h3");
         stepHeading.textContent = "কাজের ধাপ";
         runSteps.append(stepHeading);
+        let searchAttempt = 0;
         for (const step of data.steps || []) {
           const line = document.createElement("p");
           const marker = step.status === "failed" ? "✕ " : step.status === "skipped" ? "– " : step.status === "running" ? "… " : "✓ ";
-          line.textContent = marker + step.action + " — " + step.detail;
+          let actionLabel = step.action;
+          if (step.action === "search" || step.action === "search_retry") {
+            searchAttempt += 1;
+            actionLabel = "সার্চ প্রচেষ্টা " + searchAttempt;
+          } else if (step.action === "extract") {
+            actionLabel = "উৎস যাচাই";
+          } else if (step.action === "navigate") {
+            actionLabel = "পেজ খোলা";
+          }
+          line.textContent = marker + actionLabel + " — " + step.detail;
           line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
           runSteps.append(line);
         }

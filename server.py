@@ -274,7 +274,7 @@ def _normalized_query_tokens(value: str) -> set[str]:
     """Normalize common Bangla inflections for lightweight relevance ranking."""
     tokens = query_terms(value)
     normalized: set[str] = set()
-    suffixes = ("সমূহ", "গুলো", "গুলি", "টির", "টির", "এর", "ের", "তে", "টি", "টা")
+    suffixes = ("সমূহ", "গুলো", "গুলি", "টির", "এর", "ের", "তে", "টি", "টা")
     for token in tokens:
         normalized.add(token)
         for suffix in suffixes:
@@ -351,10 +351,14 @@ def agent_search_result_is_relevant(query: str, title: str, snippet: str) -> boo
         return False
     title_hits = len(terms & _normalized_query_tokens(title))
     covered_terms = terms & (_normalized_query_tokens(title) | _normalized_query_tokens(snippet))
-    # Require a title match and coverage of at least two distinct query terms
-    # for multi-term topics. One-word searches need an exact title-topic hit.
-    required_coverage = min(2, len(terms))
-    return title_hits >= 1 and len(covered_terms) >= required_coverage
+    # Avoid counting a single incidental keyword as a topical match.
+    # Three-or-more-term topics need either two title hits, or one title hit
+    # plus three distinct terms across title/snippet. Two-term topics need both.
+    if len(terms) == 1:
+        return title_hits == 1
+    if len(terms) == 2:
+        return title_hits >= 1 and len(covered_terms) == 2
+    return title_hits >= 2 or (title_hits >= 1 and len(covered_terms) >= 3)
 
 
 def agent_relevance_score(query: str, title: str, text: str) -> int:
