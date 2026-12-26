@@ -59,8 +59,6 @@ TOOLS = [
                 "urls": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "minItems": 2,
-                    "maxItems": 4,
                 },
             },
             "required": ["urls"],
