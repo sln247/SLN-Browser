@@ -3,6 +3,13 @@ import unittest
 
 
 class InteractiveBrowserUiTests(unittest.TestCase):
+    def test_agent_workspace_exposes_cooperative_cancel_control(self):
+        html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="agentCancelButton"', html)
+        self.assertIn('"/api/agent/history/" + encodeURIComponent(activeAgentRunId) + "/cancel"', html)
+        self.assertIn('agentCancelRequested = true', html)
+        self.assertIn('Cancel হলো cooperative', html)
+
     def test_agent_workspace_uses_async_run_and_live_progress_polling(self):
         html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn('fetch("/api/agent/start"', html)
