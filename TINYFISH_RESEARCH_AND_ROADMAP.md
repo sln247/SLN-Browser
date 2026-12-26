@@ -96,7 +96,7 @@ The SLN Local HTTP browser does **not** render a graphical page, execute page Ja
 
 The current default dependency set is intentionally small: FastAPI, Uvicorn, Requests, BeautifulSoup and pypdf. The optional OpenAI Agents package is separated into `requirements-agent.txt`.
 
-The latest main commit's GitHub Actions test workflow completed successfully (run #146). This verifies CI tests only; it does not verify a live provider call, Android/Termux runtime, or real browser interaction.
+The latest main commit's GitHub Actions test workflow completed successfully (run #174): 113 unit tests passed on Python 3.11, 3.12, 3.13 and 3.14. This verifies CI tests only; it does not verify a live provider call, Android/Termux runtime, or real browser interaction.
 
 ## 5. Target SLN architecture
 
