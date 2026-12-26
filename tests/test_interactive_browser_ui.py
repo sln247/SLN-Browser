@@ -11,6 +11,8 @@ class InteractiveBrowserUiTests(unittest.TestCase):
         self.assertIn('/api/browser/interactive/type', html)
         self.assertIn('/api/browser/interactive/scroll', html)
         self.assertIn('/api/browser/interactive/screenshot', html)
+        self.assertIn('/api/browser/interactive/session/', html)
+        self.assertIn('window.confirm(error.message', html)
 
 
 if __name__ == "__main__":
