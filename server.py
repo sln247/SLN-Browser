@@ -114,6 +114,18 @@ def search_wikipedia(query: str, limit: int) -> list[dict[str, str]]:
     return []
 
 
+def make_summary(results: list[dict[str, str]]) -> str:
+    """Create a transparent extractive overview; this is not an AI-generated answer."""
+    snippets = []
+    for item in results:
+        snippet = " ".join(item.get("snippet", "").split())
+        if snippet and snippet not in snippets:
+            snippets.append(snippet)
+        if len(snippets) == 3:
+            break
+    return " ".join(snippets)
+
+
 @app.post("/api/search")
 def search(payload: SearchRequest) -> dict[str, Any]:
     query = payload.q.strip()
@@ -142,5 +154,6 @@ def search(payload: SearchRequest) -> dict[str, Any]:
         "query": query,
         "total_results": len(results),
         "provider": provider,
+        "summary": make_summary(results),
         "results": results,
     }
