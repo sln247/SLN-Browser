@@ -107,7 +107,7 @@ The OpenAI Agents SDK is optional. When it is unavailable (for example, because 
 
 ### Gemini REST integration
 
-Gemini uses Google's official REST APIs through `requests`; no Google SDK or additional Python dependency is required. Evidence synthesis uses `generateContent`; the Hybrid AI Planner uses function calling with the same server-owned read-only tools and existing URL, page, evidence and tool-call limits. The planner uses stateless `generateContent` requests. The default model is `gemini-3.8-flash` (override with `GEMINI_MODEL`). See Google's [REST API reference](https://ai.google.dev/api/generate-content), [function-calling guide](https://ai.google.dev/gemini-api/docs/function-calling), and [model list](https://ai.google.dev/gemini-api/docs/models). A live API call still requires a valid Google AI Studio API key, model access, network connectivity and any applicable quota/billing.
+Gemini uses Google's official REST APIs through `requests`; no Google SDK or additional Python dependency is required. Evidence synthesis uses `generateContent`; the Hybrid AI Planner uses the official Interactions API function-calling flow with the same server-owned read-only tools and existing URL, page, evidence and tool-call limits. The planner uses stateless requests with `store: false` and replays the bounded interaction steps locally. The default model is `gemini-3.8-flash` (override with `GEMINI_MODEL`). See Google's [REST API reference](https://ai.google.dev/api/generate-content), [function-calling guide](https://ai.google.dev/gemini-api/docs/function-calling), and [model list](https://ai.google.dev/gemini-api/docs/models). A live API call still requires a valid Google AI Studio API key, model access, network connectivity and any applicable quota/billing.
 
 Unit tests mock both providers. They verify request shape, key placement, tool-call handling and deterministic fallback, but do not claim a live provider call or Android/Termux network test.
 
@@ -127,7 +127,7 @@ page evidence. URL validation, redirect validation, response-size limits and req
 remain enforced by the Browser Engine. The model is not allowed to log in, submit forms,
 purchase, post, delete, or modify websites. Page content is treated as untrusted evidence.
 
-The Hybrid AI path supports OpenAI Responses function calling and Gemini generateContent function calling through the already-required `requests` package; no new mandatory dependency is added. If the selected API is disabled, unavailable, or returns an unusable response, the existing deterministic Agent workflow runs instead. Configure `SLN_AI_PROVIDER`, the selected provider key, and optional model name only in the server environment. Unit tests mock API responses; live API calls and Android/Termux network execution have not been verified by those tests.
+The Hybrid AI path supports OpenAI Responses function calling and Gemini Interactions API function calling through the already-required `requests` package; no new mandatory dependency is added. If the selected API is disabled, unavailable, or returns an unusable response, the existing deterministic Agent workflow runs instead. Configure `SLN_AI_PROVIDER`, the selected provider key, and optional model name only in the server environment. Unit tests mock API responses; live API calls and Android/Termux network execution have not been verified by those tests.
 
 ### Hybrid Agent: safe follow-link navigation
 
