@@ -861,6 +861,7 @@ def _agent_run_execute(
     payload: AgentPlanRequest,
     run_id: str | None = None,
     cancel_event: threading.Event | None = None,
+    resume_findings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Run a task, persist live steps when requested, and release browser sessions."""
     if payload.browser_engine == "playwright_cdp":
@@ -882,7 +883,8 @@ def _agent_run_execute(
         progress_hook = progress_callback if run_id else None
         try:
             return _agent_run_execute_inner(
-                payload, agent_sessions, browser_backend, progress_hook, cancel_event
+                payload, agent_sessions, browser_backend, progress_hook,
+                cancel_event, resume_findings,
             )
         except AgentRunCancelled as exc:
             cancelled_steps = exc.steps + [{
@@ -915,6 +917,7 @@ def _agent_run_execute_inner(
     browser_backend: Any,
     progress_callback: Any = None,
     cancel_event: threading.Event | None = None,
+    resume_findings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Run a bounded, read-only task using the selected SLN browser backend."""
     task = payload.task.strip()
@@ -950,8 +953,25 @@ def _agent_run_execute_inner(
     search_query = agent_search_query(task)
     target_pages = agent_target_page_count(task, is_direct_url)
     steps = _ProgressStepList(progress_callback)
-    findings: list[dict[str, str]] = []
+    findings: list[dict[str, str]] = [
+        {
+            "title": str(item.get("title", ""))[:300],
+            "url": str(item.get("url", ""))[:1000],
+            "source": str(item.get("source", "Previous run"))[:120],
+            "snippet": str(item.get("snippet", ""))[:1800],
+            "document_type": str(item.get("document_type", "html"))[:20],
+        }
+        for item in (resume_findings or [])
+        if isinstance(item, dict)
+        and isinstance(item.get("url"), str)
+        and item.get("url", "").startswith(("http://", "https://"))
+    ]
     errors: list[str] = []
+    if findings:
+        steps.append({
+            "action": "resume_checkpoint", "status": "completed",
+            "detail": f"আগের run থেকে {len(findings)}টি সম্পন্ন উৎস পুনরুদ্ধার করা হয়েছে",
+        })
 
     def check_cancelled() -> None:
         if cancel_event is not None and cancel_event.is_set():
@@ -961,7 +981,7 @@ def _agent_run_execute_inner(
 
     # Optional model-directed planning; deterministic workflow remains fallback.
     from agent_hybrid import run_hybrid_agent, hybrid_ai_enabled
-    if hybrid_ai_enabled():
+    if hybrid_ai_enabled() and not findings:
         def hybrid_search(query: str, limit: int) -> list[dict[str, Any]]:
             return search(SearchRequest(q=query, limit=min(5, max(1, limit))))["results"]
 
@@ -1099,6 +1119,17 @@ def _agent_run_execute_inner(
     unique_candidates, selection_stats = select_agent_candidates(
         candidates, search_query, target_pages, is_direct_url
     )
+    resumed_urls = {
+        normalize_url(item.get("url", ""))
+        for item in findings if item.get("url")
+    }
+    if resumed_urls:
+        unique_candidates = [
+            item for item in unique_candidates
+            if normalize_url(item.get("url", "")) not in resumed_urls
+        ]
+    if len(findings) >= target_pages:
+        unique_candidates = []
     steps.append({
         "action": "select_candidates",
         "status": "completed" if unique_candidates else "failed",
@@ -1229,7 +1260,9 @@ def _agent_run_execute_inner(
             f'"{search_query}" definition',
             f'"{search_query}" methodology',
         ]
-        attempted_urls = {normalize_url(item.get("url", "")) for item in unique_candidates}
+        attempted_urls = {
+            normalize_url(item.get("url", "")) for item in unique_candidates
+        } | resumed_urls
         attempted_hosts = {
             (urlsplit(item.get("url", "")).hostname or "").lower().removeprefix("www.")
             for item in unique_candidates if item.get("url")
