@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Build an independent, mobile-first autonomous web agent for SLN Browser. TinyFish is a reference for workflow design only. SLN must not call TinyFish APIs, use its SDK/CLI/MCP server, or require a TinyFish account.
+Build a mobile-first autonomous web agent for SLN Browser. The default local search/HTTP browser remains independent and does not require a TinyFish account. An optional server-side TinyFish TinyAgent adapter is available for JavaScript-capable cloud browser execution when the user configures their own API key.
 
 ## Reference review and licensing
 
@@ -72,7 +72,7 @@ User task
 
 ## Current baseline and known gaps
 
-The current repository has a FastAPI search endpoint, a requests/BeautifulSoup HTML browser, and a rule-based agent that reads at most three pages. It does not yet execute JavaScript, render a graphical browser, use an LLM planner, or reliably produce an evidence-grounded answer. Search provider responses and browser session management still need hardening; DNS rebinding is not fully mitigated. No automated test suite is currently present.
+The current repository has a FastAPI search endpoint, a requests/BeautifulSoup local HTML browser, a bounded OpenAI/Gemini Hybrid AI Planner, and an optional TinyFish cloud browser adapter for JavaScript-capable tasks. The local HTTP browser still does not execute JavaScript or render a graphical browser. Search provider responses and browser session management still need hardening; DNS rebinding is not fully mitigated. Automated unit tests cover the current modules, but live provider credentials and Android/Termux runtime still need user-side verification.
 
 ## Acceptance tests
 
