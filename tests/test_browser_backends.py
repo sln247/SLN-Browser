@@ -53,6 +53,31 @@ class BrowserBackendContractTests(unittest.TestCase):
             backend.fill_field("a" * 32, "#q", "hello")
         self.assertEqual(caught.exception.status_code, 400)
 
+    def test_local_backend_rejects_form_submission(self):
+        backend = browser_backends.LocalHTTPBrowserBackend()
+        with self.assertRaises(HTTPException) as caught:
+            backend.submit_form("a" * 32, "#send", True, {})
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_interactive_backend_passes_exact_approved_form_details(self):
+        page = {"url": "https://example.com/", "title": "Example"}
+        details = {
+            "page_url": "https://example.com/",
+            "action_url": "https://example.com/submit",
+            "method": "POST",
+            "submit_label": "Send message",
+        }
+        backend = browser_backends.PlaywrightCDPBrowserBackend()
+        with patch.object(browser_backends, "submit_form_interactive", return_value=None) as submit:
+            with patch.object(browser_backends, "run_browser_coroutine", return_value=page) as run:
+                result = backend.submit_form("b" * 32, "#send", True, details)
+        self.assertEqual(result, page)
+        submit.assert_called_once_with(
+            "b" * 32, "#send", confirmed=True, expected_details=details
+        )
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["timeout"], 45)
+
     def test_interactive_backend_delegates_field_filling_without_confirmation(self):
         page = {"session_id": "f" * 32, "url": "https://example.com"}
         backend = browser_backends.PlaywrightCDPBrowserBackend()
