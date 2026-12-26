@@ -1247,7 +1247,9 @@ from agent_store import create_run, finish_run, list_runs, read_run
 
 
 @app.post("/api/agent/run")
-def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
+def agent_run(payload: AgentPlanRequest, request: Request) -> dict[str, Any]:
+    if payload.browser_engine == "playwright_cdp":
+        require_loopback_browser_client(request)
     run_id = create_run(payload.task.strip())
     try:
         result = _agent_run_execute(payload)
