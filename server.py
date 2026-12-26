@@ -257,19 +257,33 @@ def merge_results(
     return merged
 
 
+def _tokenize_words(value: str) -> list[str]:
+    """Tokenize Latin and Bangla text without splitting Bengali vowel marks."""
+    return [
+        token.strip("_")
+        for token in re.findall(r"[\\w\\u0980-\\u09FF]+", value.lower(), flags=re.UNICODE)
+        if token.strip("_")
+    ]
+
+
 def query_terms(query: str) -> list[str]:
-    # Unicode-aware tokenization supports Bangla and English.
+    # Bengali vowel signs and other combining marks are not matched by \\w
+    # alone. Include the full Bengali block so words such as "অর্থনৈতিক"
+    # remain intact instead of becoming fragments.
     ignored = {
         "কি", "কেন", "কিভাবে", "কীভাবে", "কবে", "কোথায়", "কোথায়",
         "হবে", "হয়", "হয়", "পারবে", "পারে", "করবে", "করেছে",
+        "নিয়ে", "নিয়ে", "এবং", "অথবা", "করো", "করুন", "দাও",
         "the", "is", "are", "was", "were", "a", "an", "and", "or",
         "of", "to", "in", "on", "for", "with", "how", "what", "when",
+        "using", "research", "reliable", "sources", "source", "open",
+        "extract", "important", "facts", "compare", "comparison",
+        "information", "provide", "links", "report", "please",
     }
     return [
-        token for token in re.findall(r"[^\W_]+", query.lower(), flags=re.UNICODE)
+        token for token in _tokenize_words(query)
         if len(token) > 1 and token not in ignored
     ]
-
 
 def _normalized_query_tokens(value: str) -> set[str]:
     """Normalize common Bangla inflections for lightweight relevance ranking."""
@@ -318,16 +332,23 @@ def filter_relevant_results(
 
 
 def agent_search_query(task: str) -> str:
-    """Turn a natural-language question into a concise topic search query."""
+    """Reduce natural-language instructions to topic terms for web search."""
     ignored = {
         "কয়টি", "কত", "কি", "কী", "কেন", "কিভাবে", "কীভাবে", "এবং",
         "অথবা", "বল", "বলো", "জানাও", "দাও", "হবে", "হয়", "হয়",
+        "নিয়ে", "নিয়ে", "বর্তমান", "প্রতিটি", "সাইট", "সাইটের",
+        "ওয়েবসাইট", "ওয়েবসাইটে", "অনুসন্ধান", "করো", "করুন", "পড়ো",
+        "পড়", "পড়", "তথ্য", "গুরুত্বপূর্ণ", "তুলনা", "সূত্রসহ",
+        "ফলাফল", "নির্ভরযোগ্য", "নির্ভরযোগ্যতা",
         "what", "which", "who", "when", "where", "why", "how", "many",
-        "much", "tell", "list", "explain", "and", "the", "is",
+        "much", "tell", "list", "explain", "and", "the", "is", "using",
+        "research", "reliable", "sources", "source", "open", "extract",
+        "important", "facts", "compare", "comparison", "information",
+        "provide", "links", "please",
     }
     tokens = []
-    for token in re.findall(r"[^\W_]+", task.lower(), flags=re.UNICODE):
-        if len(token) <= 1 or token in ignored:
+    for token in _tokenize_words(task):
+        if len(token) <= 1 or token in ignored or token.isdigit():
             continue
         for suffix in ("সমূহ", "গুলো", "গুলি", "টির", "এর", "ের", "তে", "টি", "টা"):
             if token.endswith(suffix) and len(token) - len(suffix) >= 3:
@@ -336,7 +357,6 @@ def agent_search_query(task: str) -> str:
         if token not in tokens:
             tokens.append(token)
     return " ".join(tokens) or task
-
 
 def agent_search_result_is_relevant(query: str, title: str, snippet: str) -> bool:
     """Require meaningful topic coverage before spending a browser request."""
@@ -612,7 +632,21 @@ def select_agent_candidates(
         "domain_limit": 0,
     }
 
-    for item in candidates:
+    # Prefer independent publishers and primary sources before encyclopedia
+    # mirrors. Wikipedia remains eligible as a fallback, but should not crowd
+    # out every other domain when relevance scores are tied.
+    def _is_wikipedia(item: dict[str, str]) -> bool:
+        try:
+            host = (urlsplit((item.get("url") or "").strip()).hostname or "").lower()
+        except ValueError:
+            return False
+        return host.removeprefix("www.").endswith("wikipedia.org")
+
+    ordered_candidates = (
+        [item for item in candidates if not _is_wikipedia(item)]
+        + [item for item in candidates if _is_wikipedia(item)]
+    )
+    for item in ordered_candidates:
         url = (item.get("url") or "").strip()
         try:
             parts = urlsplit(url)
