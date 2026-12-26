@@ -107,6 +107,43 @@ class HybridPlannerTests(unittest.TestCase):
         self.assertEqual(result["findings"][1]["url"], "https://example.com/details")
         self.assertEqual(result["steps"][-1]["action"], "ai_click_link")
 
+    def test_model_follows_link_through_selected_browser_backend(self):
+        session_id = "c" * 32
+        open_call = {
+            "type": "function_call", "name": "open_page",
+            "call_id": "call_open_selected", "arguments": '{"url":"https://example.com"}',
+        }
+        click_call = {
+            "type": "function_call", "name": "click_link",
+            "call_id": "call_click_selected",
+            "arguments": '{"session_id":"' + session_id + '","index":0}',
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "Interactive browser link read"}],
+        }
+        first_page = {
+            "session_id": session_id, "url": "https://example.com",
+            "title": "Example", "text": "Home", "links": [{"index": 0, "text": "Details"}],
+        }
+        second_page = {
+            "session_id": session_id, "url": "https://example.com/details",
+            "title": "Details", "text": "Rendered details", "links": [],
+        }
+        open_fn = Mock(return_value=first_page)
+        click_fn = Mock(return_value=second_page)
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([open_call]), api_response([click_call]), api_response([final])
+            ]):
+                with patch("browser_engine.get_session") as legacy_session:
+                    result = agent_hybrid.run_hybrid_agent(
+                        "example details read", lambda q, n: [], open_fn, click_fn=click_fn
+                    )
+        click_fn.assert_called_once_with(session_id, 0)
+        legacy_session.assert_not_called()
+        self.assertEqual(result["findings"][1]["text"], "Rendered details")
+
     def test_click_link_rejects_invalid_session_and_index(self):
         invalid_session_call = {
             "type": "function_call", "name": "click_link",
