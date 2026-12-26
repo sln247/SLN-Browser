@@ -155,7 +155,7 @@
           }
           const snippet = document.createElement("p");
           snippet.textContent = item.snippet;
-          if (!item.published_at) link.append(title, url);\n          link.append(snippet);
+          link.append(snippet);
           resultsBox.append(link);
         }
       } catch (error) {
