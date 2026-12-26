@@ -113,7 +113,18 @@
       <div id="browserLinks"></div>
     </section>
     </section>
-    <section id="agentPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Agent</h2></div><div class="coming"><strong>AI Agent Core — পরিকল্পিত</strong><p>এখানে Natural-language task, Planner, task progress, browser actions ও task history থাকবে। বর্তমান সংস্করণে স্বয়ংক্রিয় বহু-ধাপের কাজ এখনো চালু হয়নি।</p></div></section>
+    <section id="agentPage" class="page-view">
+      <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Agent</h2></div>
+      <div class="coming" style="margin-bottom:14px"><strong>আপনার কাজ লিখুন</strong><p>যেমন: https://example.com খুলে পেজটির বিষয়বস্তু সংক্ষেপ করো। অথবা কোনো বিষয় লিখুন—SLN সার্চ করে সর্বোচ্চ ৩টি পাবলিক ওয়েবপেজ পড়বে।</p></div>
+      <form id="agentTaskForm">
+        <textarea id="agentTask" rows="3" maxlength="1000" required placeholder="আপনি কী কাজ করতে চান?"></textarea>
+        <button id="agentRunButton" type="submit">▶ কাজ শুরু করুন</button>
+      </form>
+      <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
+      <section id="agentRunSteps"></section>
+      <section id="agentRunFindings"></section>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">সীমাবদ্ধতা: এটি প্রাথমিক নিয়মভিত্তিক Agent। সর্বোচ্চ ৩টি পেজ পড়তে পারে; JavaScript চালায় না, লগইন বা ফর্ম জমা দেয় না এবং কোনো পরিবর্তনকারী কাজ করে না।</p>
+    </section>
     <section id="researchPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>AI Research</h2></div><div class="coming"><strong>Research Workspace — পরিকল্পিত</strong><p>একাধিক ওয়েবসাইট থেকে তথ্য সংগ্রহ, উৎস যাচাই, নোট ও citation-সহ রিপোর্ট তৈরির জায়গা।</p></div></section>
     <section id="extractPage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Data Extractor</h2></div><div class="coming"><strong>Data Extraction — পরিকল্পিত</strong><p>ওয়েবপেজ থেকে টেবিল, লিংক, লেখা ও কাঠামোবদ্ধ তথ্য সংগ্রহের টুল।</p></div></section>
     <section id="comparePage" class="page-view"><div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Compare</h2></div><div class="coming"><strong>Comparison Workspace — পরিকল্পিত</strong><p>একাধিক উৎসের তথ্য পাশাপাশি সাজিয়ে তুলনা করার সুবিধা।</p></div></section>
@@ -134,7 +145,7 @@
         <button class="menu-item" data-page="home">⚙ Settings (planned)</button>
       </nav>
     </div>
-    <footer>SLN Browser · Multi-source search + HTML Agent Browser · v0.6.0-dev</footer>
+    <footer>SLN Browser · Autonomous Agent foundation · v0.7.0-dev</footer>
   </main>
 
   <script>
@@ -316,6 +327,62 @@
       document.getElementById("drawerBackdrop").classList.remove("open");
       window.scrollTo({top:0,behavior:"smooth"});
     }
+    const agentTaskForm = document.getElementById("agentTaskForm");
+    agentTaskForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const task = document.getElementById("agentTask").value.trim();
+      if (!task) return;
+      const runButton = document.getElementById("agentRunButton");
+      const runStatus = document.getElementById("agentRunStatus");
+      const runSteps = document.getElementById("agentRunSteps");
+      const runFindings = document.getElementById("agentRunFindings");
+      runButton.disabled = true;
+      runStatus.textContent = "Agent পরিকল্পনা করছে এবং ওয়েব উৎস পরীক্ষা করছে…";
+      runSteps.replaceChildren();
+      runFindings.replaceChildren();
+      try {
+        const response = await fetch("/api/agent/run", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({task})
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Agent task failed");
+        runStatus.textContent = "অবস্থা: " + data.status + " · " + data.planner;
+        const stepHeading = document.createElement("h3");
+        stepHeading.textContent = "কাজের ধাপ";
+        runSteps.append(stepHeading);
+        for (const step of data.steps || []) {
+          const line = document.createElement("p");
+          line.textContent = (step.status === "failed" ? "✕ " : "✓ ") + step.action + " — " + step.detail;
+          line.style.cssText = "padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:#d1dae7;overflow-wrap:anywhere";
+          runSteps.append(line);
+        }
+        const findingsHeading = document.createElement("h3");
+        findingsHeading.textContent = "সংগৃহীত উৎস (" + (data.findings || []).length + ")";
+        runFindings.append(findingsHeading);
+        for (const item of data.findings || []) {
+          const article = document.createElement("article");
+          article.className = "result";
+          const title = document.createElement("strong");
+          title.textContent = item.title;
+          const source = document.createElement("small");
+          source.textContent = item.source + " · " + item.url;
+          const snippet = document.createElement("p");
+          snippet.textContent = item.snippet || "পাঠ্য পাওয়া যায়নি।";
+          article.append(title, source, snippet);
+          runFindings.append(article);
+        }
+        const note = document.createElement("p");
+        note.style.cssText = "color:var(--muted);font-size:12px;line-height:1.6";
+        note.textContent = data.note || "";
+        runFindings.append(note);
+      } catch (error) {
+        runStatus.textContent = "দুঃখিত: " + error.message;
+      } finally {
+        runButton.disabled = false;
+      }
+    });
+
     document.querySelectorAll("[data-page]").forEach(el => el.addEventListener("click", () => openPage(el.dataset.page)));
     document.querySelectorAll("[data-home]").forEach(el => el.addEventListener("click", () => openPage("home")));
     document.querySelectorAll("[data-toggle]").forEach(el => el.addEventListener("click", () => document.getElementById(el.dataset.toggle).classList.toggle("open")));
