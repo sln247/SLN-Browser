@@ -1,6 +1,7 @@
 """Tests for the bounded Hybrid AI Planner."""
 import os
 import unittest
+from threading import Barrier
 from unittest.mock import Mock, patch
 
 import agent_hybrid
@@ -183,6 +184,55 @@ class HybridPlannerTests(unittest.TestCase):
             and step.get("call_id") == "gemini-call-1"
             for step in second_input
         ))
+
+
+
+    def test_open_pages_reads_multiple_sources_concurrently_and_keeps_partial_success(self):
+        call = {
+            "type": "function_call",
+            "name": "open_pages",
+            "call_id": "call_parallel_1",
+            "arguments": (
+                '{"urls":["https://example.com/one","https://example.org/two"]}'
+            ),
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "দুই উৎস যাচাই করে উত্তর"}],
+        }
+        barrier = Barrier(2)
+
+        def open_fn(url):
+            barrier.wait(timeout=3)
+            if url.endswith("/two"):
+                raise RuntimeError("upstream unavailable")
+            return {
+                "session_id": "b" * 32,
+                "url": url,
+                "title": "Example page",
+                "text": "একটি উৎসের যাচাইকৃত তথ্য",
+                "document_type": "html",
+                "links": [{"index": 0, "text": "More"}],
+            }
+
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([call]), api_response([final])
+            ]):
+                with patch("browser_engine.validate_public_url", side_effect=lambda url: url):
+                    result = agent_hybrid.run_hybrid_agent(
+                        "দুইটি উৎস তুলনা করো", lambda q, n: [], open_fn
+                    )
+
+        self.assertEqual(result["answer"], "দুই উৎস যাচাই করে উত্তর")
+        self.assertEqual(result["limits"]["pages_opened"], 2)
+        self.assertEqual(len(result["findings"]), 1)
+        self.assertEqual(result["findings"][0]["url"], "https://example.com/one")
+        self.assertEqual(len(result["steps"]), 2)
+        self.assertEqual(
+            sorted(step["status"] for step in result["steps"]),
+            ["completed", "failed"],
+        )
 
 
 if __name__ == "__main__":

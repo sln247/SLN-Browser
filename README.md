@@ -115,19 +115,20 @@ Unit tests mock both providers. They verify request shape, key placement, tool-c
 ## Hybrid AI Planning (experimental)
 
 When an AI provider is configured on the server, `POST /api/agent/run` can use the
-optional Hybrid AI Planner. The model dynamically chooses between two application-owned,
-read-only tools: `search_web` (SLN's existing search endpoint) and `open_page` (SLN's
-validated HTTP Browser Engine). It can inspect tool results and choose a next step, rather
-than following only the fixed Rule Planner sequence.
+optional Hybrid AI Planner. The model dynamically chooses between application-owned,
+read-only tools: `search_web` (SLN's existing search endpoint), `open_page` (read one page),
+`open_pages` (read 2–4 independent sources concurrently), and `click_link` (follow a link
+from an opened page). It can inspect tool results and choose a next step, rather than
+following only the fixed Rule Planner sequence.
 
 The deterministic Rule-Based Planner remains in place as the safety controller and fallback.
 The model cannot make arbitrary network requests or execute JavaScript. The current limits
-are four model turns, six tool calls, four opened pages, and 14,000 characters of collected
-page evidence. URL validation, redirect validation, response-size limits and request timeouts
+are four model turns, six tool calls, four opened pages, at most three concurrent page
+workers, and 14,000 characters of collected page evidence. URL validation, redirect validation, response-size limits and request timeouts
 remain enforced by the Browser Engine. The model is not allowed to log in, submit forms,
 purchase, post, delete, or modify websites. Page content is treated as untrusted evidence.
 
-The Hybrid AI path supports OpenAI Responses function calling and Gemini Interactions API function calling through the already-required `requests` package; no new mandatory dependency is added. If the selected API is disabled, unavailable, or returns an unusable response, the existing deterministic Agent workflow runs instead. Configure `SLN_AI_PROVIDER`, the selected provider key, and optional model name only in the server environment. Unit tests mock API responses; live API calls and Android/Termux network execution have not been verified by those tests.
+The Hybrid AI path supports OpenAI Responses function calling and Gemini Interactions API function calling through the already-required `requests` package. The `open_pages` tool reserves page budget before starting workers, uses separate BrowserSession instances, preserves source order, and retains successful results when one source fails; no new mandatory dependency is added. If the selected API is disabled, unavailable, or returns an unusable response, the existing deterministic Agent workflow runs instead. Configure `SLN_AI_PROVIDER`, the selected provider key, and optional model name only in the server environment. Unit tests mock API responses; live API calls and Android/Termux network execution have not been verified by those tests.
 
 ### Hybrid Agent: safe follow-link navigation
 
