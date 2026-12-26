@@ -162,7 +162,7 @@ The interactive API provides:
 
 Interactive control endpoints accept direct localhost clients only. Do not expose the CDP endpoint or this unauthenticated local application through a public reverse proxy. Requests initiated by pages are checked against the existing public-URL validator, but DNS rebinding is not fully eliminated; do not use this as a public multi-user browser service yet.
 
-Playwright's CDP connection supports Chromium-based browsers. It is lower-fidelity than Playwright's native browser protocol. Android Chrome control through ADB is a separate experimental route and has **not** been verified by SLN on a real Android/Termux device. The default SLN HTTP browser remains available without installing Playwright or Chromium.
+Playwright's CDP connection supports Chromium-based browsers. It is lower-fidelity than Playwright's native browser protocol. Android Chrome control through ADB is a separate experimental route and has **not** been verified by SLN on a real Android/Termux device. The default SLN HTTP browser remains available without installing Playwright or Chromium. This interactive browser is currently exposed in the Browser workspace; the AI Agent's autonomous task loop is not yet routed through the Playwright backend. That integration remains a separate phase and must be tested before being advertised.
 
 
 ## Optional TinyFish TinyAgent integration
