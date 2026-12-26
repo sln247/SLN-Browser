@@ -30,6 +30,20 @@ class AgentRelevanceTests(unittest.TestCase):
             "bangladesh economy",
         )
 
+    def test_bangla_economy_query_matches_english_search_results(self):
+        self.assertTrue(agent_search_result_is_relevant(
+            "বাংলাদেশ অর্থনৈতিক অবস্থা",
+            "Bangladesh economy outlook and growth",
+            "The latest economic outlook discusses inflation and GDP growth.",
+        ))
+
+    def test_bangla_economy_query_rejects_incidental_bangladesh_mention(self):
+        self.assertFalse(agent_search_result_is_relevant(
+            "বাংলাদেশ অর্থনৈতিক অবস্থা",
+            "Bangladesh travel guide",
+            "A guide to places to visit, hotels and transport.",
+        ))
+
     def test_bangla_query_tokens_are_not_split_by_vowel_marks(self):
         from server import query_terms
         self.assertEqual(query_terms("বাংলাদেশের অর্থনৈতিক অবস্থা"), [
