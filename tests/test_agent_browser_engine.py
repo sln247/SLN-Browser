@@ -65,7 +65,7 @@ class AgentBrowserEngineRoutingTests(unittest.TestCase):
                     result = server._agent_run_execute(payload)
 
         self.assertEqual(result["browser_engine"], "playwright_cdp")
-        self.assertEqual(len(result["findings"]), 1)
+        self.assertEqual(len(result["findings"]), 1, result)
         self.assertEqual(calls, ["create_interactive_session", "close_interactive_session"])
 
     def test_remote_agent_request_cannot_control_interactive_browser(self):
