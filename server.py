@@ -620,6 +620,34 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
     findings: list[dict[str, str]] = []
     errors: list[str] = []
 
+    # Optional model-directed planning; deterministic workflow remains fallback.
+    from agent_hybrid import run_hybrid_agent, hybrid_ai_enabled
+    if hybrid_ai_enabled():
+        def hybrid_search(query: str, limit: int) -> list[dict[str, Any]]:
+            return search(SearchRequest(q=query, limit=min(5, max(1, limit))))["results"]
+
+        def hybrid_open(url: str) -> dict[str, Any]:
+            return get_session().open(url)
+
+        hybrid_result = run_hybrid_agent(task, hybrid_search, hybrid_open)
+        if hybrid_result:
+            hybrid_steps = [
+                {"action": "hybrid_planning", "status": "completed",
+                 "detail": "AI পরিস্থিতি অনুযায়ী সার্চ ও পেজ পড়ার পরবর্তী পদক্ষেপ নির্বাচন করেছে; Rule-Based safety limits কার্যকর।"}
+            ] + hybrid_result["steps"]
+            return {
+                "task": task,
+                "planner": hybrid_result["planner"],
+                "status": agent_run_status(len(hybrid_result["findings"]), 0, max(1, len(hybrid_result["findings"]))),
+                "steps": hybrid_steps,
+                "findings": hybrid_result["findings"],
+                "answer": hybrid_result["answer"],
+                "agent_mode": hybrid_result["agent_mode"],
+                "limits": hybrid_result["limits"],
+                "errors": [],
+                "note": "Hybrid AI Planner অনুমোদিত read-only Search ও Browser tools ব্যবহার করেছে। API/tool failure হলে বিদ্যমান Rule-Based workflow fallback হিসেবে থাকে। কোনো login, form submission বা website mutation করা হয়নি।"
+            }
+
     if url_match:
         candidates = [{"title": "Requested webpage", "url": url_match.group(0).rstrip(".,)"), "snippet": "", "source": "Direct URL"}]
         steps.append({"action": "navigate", "status": "completed", "detail": "নির্দেশিত URL খোলা হচ্ছে"})
