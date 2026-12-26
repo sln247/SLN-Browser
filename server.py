@@ -897,6 +897,14 @@ def _agent_run_execute_inner(
         except ValueError:
             pass
 
+    def scroll_agent_page(session_id: str, delta_y: int) -> dict[str, Any]:
+        if payload.browser_engine != "playwright_cdp":
+            raise HTTPException(400, "SLN Local HTTP browser scroll সমর্থন করে না।")
+        return run_browser_coroutine(
+            scroll_interactive(session_id, delta_y),
+            timeout=30,
+        )
+
     url_match = re.search(r"https?://[^\s]+", task)
     is_direct_url = bool(url_match)
     search_query = agent_search_query(task)
@@ -919,6 +927,7 @@ def _agent_run_execute_inner(
             hybrid_search,
             hybrid_open,
             click_fn=click_agent_link,
+            scroll_fn=scroll_agent_page if payload.browser_engine == "playwright_cdp" else None,
         )
         if hybrid_result is None and payload.browser_engine == "playwright_cdp":
             for session_id in dict.fromkeys(interactive_sessions):
