@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from browser_engine import get_session
 
-APP_VERSION = "0.6.0-dev"
+APP_VERSION = "0.7.0-dev"
 USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -436,4 +436,58 @@ def agent_plan(payload: AgentPlanRequest) -> dict[str, Any]:
         "status": "needs_search",
         "steps": [{"action": "search", "query": task}, {"action": "review_sources"}, {"action": "summarize_with_sources"}],
         "note": "পরিকল্পনাটি তৈরি হয়েছে; autonomous multi-step execution পরবর্তী ধাপে যুক্ত হবে।"
+    }
+
+@app.post("/api/agent/run")
+def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
+    """Run a bounded, read-only task using SLN search and its HTML browser."""
+    task = payload.task.strip()
+    url_match = re.search(r"https?://[^\s]+", task)
+    steps: list[dict[str, str]] = []
+    findings: list[dict[str, str]] = []
+    errors: list[str] = []
+
+    if url_match:
+        candidates = [{"title": "Requested webpage", "url": url_match.group(0).rstrip(".,)"), "snippet": "", "source": "Direct URL"}]
+        steps.append({"action": "navigate", "status": "completed", "detail": "নির্দেশিত URL খোলা হচ্ছে"})
+    else:
+        steps.append({"action": "search", "status": "running", "detail": "SLN-এর বিদ্যমান Search Engine দিয়ে উৎস খোঁজা"})
+        try:
+            search_data = search(SearchRequest(q=task, limit=8))
+            candidates = search_data["results"][:3]
+            steps.append({"action": "search", "status": "completed", "detail": f'{len(search_data["results"])}টি সার্চ ফলাফল; সর্বোচ্চ ৩টি পেজ পরীক্ষা করা হবে'})
+        except HTTPException as exc:
+            raise HTTPException(status_code=503, detail=f"সার্চ থেকে উৎস পাওয়া যায়নি: {exc.detail}")
+
+    for item in candidates[:3]:
+        try:
+            page = get_session().open(item["url"])
+            text = " ".join(page.get("text", "").split())
+            findings.append({
+                "title": page.get("title") or item.get("title", "Untitled"),
+                "url": page.get("url", item["url"]),
+                "source": item.get("source", "Direct URL"),
+                "snippet": text[:1800] or item.get("snippet", ""),
+            })
+            steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {page.get("title") or item["url"]}'})
+        except (HTTPException, requests.RequestException, ValueError) as exc:
+            detail = exc.detail if isinstance(exc, HTTPException) else type(exc).__name__
+            errors.append(f'{item["url"]}: {detail}')
+            steps.append({"action": "extract", "status": "failed", "detail": f'{item["url"]}: {detail}'})
+
+    if not findings:
+        return {
+            "task": task, "planner": "SLN Rule Agent v0.2", "status": "failed",
+            "steps": steps, "findings": [], "errors": errors,
+            "note": "কোনো ওয়েবপেজ পড়া যায়নি। এটি read-only HTML agent; JavaScript চালায় না।"
+        }
+
+    return {
+        "task": task,
+        "planner": "SLN Rule Agent v0.2",
+        "status": "completed" if not errors else "partial",
+        "steps": steps,
+        "findings": findings,
+        "errors": errors,
+        "note": "SLN নিজস্ব Search ও HTTP/HTML Browser ব্যবহার করে সর্বোচ্চ ৩টি পাবলিক পেজ পড়েছে। এটি এখনো LLM-চালিত নয়; কোনো ফর্ম জমা, লগইন বা পরিবর্তনকারী কাজ করেনি।"
     }
