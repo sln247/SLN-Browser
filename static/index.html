@@ -613,6 +613,7 @@
     const agentCancelButton = document.getElementById("agentCancelButton");
     let activeAgentRunId = null;
     let agentCancelRequested = false;
+    let pendingResumeRunId = null;
     function updateAgentEngineHint() {
       const useInteractive = agentEngine.value === "playwright_cdp";
       const hint = document.getElementById("agentEngineStatus");
@@ -679,14 +680,21 @@
       runSteps.replaceChildren();
       runFindings.replaceChildren();
       try {
-        const startResponse = await fetch("/api/agent/start", {
-          method:"POST",
-          headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({
-            task,
-            browser_engine:useInteractive ? "playwright_cdp" : "local"
-          })
-        });
+        const resumeFrom = pendingResumeRunId;
+        pendingResumeRunId = null;
+        const startResponse = resumeFrom
+          ? await fetch(
+              "/api/agent/history/" + encodeURIComponent(resumeFrom) + "/resume",
+              {method:"POST"}
+            )
+          : await fetch("/api/agent/start", {
+              method:"POST",
+              headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({
+                task,
+                browser_engine:useInteractive ? "playwright_cdp" : "local"
+              })
+            });
         if (!startResponse.ok) {
           const errorData = await startResponse.json();
           throw new Error(errorData.detail || "Agent task could not start");
@@ -797,6 +805,18 @@
         note.style.cssText = "color:var(--muted);font-size:12px;line-height:1.6";
         note.textContent = data.note || "";
         runFindings.append(note);
+        if (["cancelled", "partial", "failed"].includes(data.status) && data.run_id) {
+          const resumeButton = document.createElement("button");
+          resumeButton.type = "button";
+          resumeButton.textContent = "↻ আগের জায়গা থেকে কাজ চালিয়ে যান";
+          resumeButton.style.marginTop = "10px";
+          resumeButton.addEventListener("click", () => {
+            pendingResumeRunId = data.run_id;
+            document.getElementById("agentTask").value = task;
+            agentTaskForm.requestSubmit();
+          });
+          runFindings.append(resumeButton);
+        }
       } catch (error) {
         runStatus.textContent = "দুঃখিত: " + error.message;
       } finally {
