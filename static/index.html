@@ -322,8 +322,10 @@
     function openPage(name) {
       document.querySelectorAll(".page-view").forEach(node => node.classList.remove("active"));
       document.getElementById("homeView").style.display = name === "home" ? "block" : "none";
-      document.getElementById("searchPage").classList.toggle("active", name === "search");
-      document.getElementById("browserPage").classList.toggle("active", name === "browser");
+      if (name !== "home") {
+        const targetPage = document.getElementById(name + "Page");
+        if (targetPage) targetPage.classList.add("active");
+      }
       document.getElementById("drawerBackdrop").classList.remove("open");
       window.scrollTo({top:0,behavior:"smooth"});
     }
