@@ -657,5 +657,5 @@ def agent_run(payload: AgentPlanRequest) -> dict[str, Any]:
         "steps": steps,
         "findings": findings,
         "errors": errors,
-        "note": "SLN নিজস্ব Search ও HTTP/HTML Browser ব্যবহার করে সর্বোচ্চ ৩টি পাবলিক পেজ পড়েছে। এটি এখনো LLM-চালিত নয়; কোনো ফর্ম জমা, লগইন বা পরিবর্তনকারী কাজ করেনি।"
+        "note": f"SLN নিজস্ব Search ও HTTP/HTML Browser দিয়ে {len(findings)}টি প্রাসঙ্গিক পাবলিক পেজ পড়েছে। অতিরিক্ত উৎসে {len(errors)}টি ত্রুটি হয়েছে। এটি এখনো LLM-চালিত নয়; কোনো ফর্ম জমা, লগইন বা পরিবর্তনকারী কাজ করেনি।"
     }
