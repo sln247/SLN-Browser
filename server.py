@@ -426,6 +426,7 @@ def stream_agent_task(payload: AgentTaskRequest):
                 stream=True,
                 timeout=(20, 360),
             ) as response:
+                response.encoding = "utf-8"
                 if response.status_code >= 400:
                     detail = "TinyFish API request failed (" + str(response.status_code) + ")."
                     yield "event: error\ndata: " + json.dumps({"message": detail}) + "\n\n"
