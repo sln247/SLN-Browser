@@ -9,6 +9,14 @@ class InteractiveBrowserUiTests(unittest.TestCase):
         self.assertIn('আগের জায়গা থেকে কাজ চালিয়ে যান', html)
         self.assertIn('pendingResumeRunId = data.run_id', html)
 
+    def test_agent_workspace_shows_approval_card_before_form_submit(self):
+        html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('progress.pending_confirmation', html)
+        self.assertIn('"/api/agent/history/" + encodeURIComponent(started.run_id) + "/approval"', html)
+        self.assertIn('অনুমোদন করে Submit', html)
+        self.assertIn('প্রত্যাখ্যান', html)
+        self.assertIn('Destination', html)
+
     def test_agent_workspace_exposes_cooperative_cancel_control(self):
         html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="agentCancelButton"', html)
