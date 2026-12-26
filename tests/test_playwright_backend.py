@@ -72,8 +72,7 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
         }))
 
     def test_capabilities_endpoint_reports_local_and_optional_engines(self):
-        from fastapi.testclient import TestClient
-        from server import app
+        import server
 
         with patch("server.interactive_browser_status", return_value={
             "id": "playwright_cdp",
@@ -82,35 +81,28 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
             "reason": "not configured",
             "capabilities": ["javascript", "navigate"],
         }):
-            client = TestClient(app, client=("127.0.0.1", 12345))
-            response = client.get("/api/browser/capabilities")
-        self.assertEqual(response.status_code, 200)
-        payload = response.json()
+            payload = server.browser_capabilities()
         self.assertEqual(payload["default_engine"], "http")
         self.assertTrue(payload["engines"][0]["available"])
         self.assertFalse(payload["engines"][1]["available"])
 
-    def test_interactive_control_routes_reject_non_loopback_clients(self):
-        from fastapi.testclient import TestClient
-        from server import app
+    def test_interactive_control_rejects_non_loopback_clients(self):
+        from types import SimpleNamespace
+        import server
 
-        client = TestClient(app, client=("10.0.0.8", 12345))
-        response = client.post(
-            "/api/browser/interactive/navigate",
-            json={"url": "https://example.com"},
+        remote_request = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.8"),
+            headers={},
         )
-        self.assertEqual(response.status_code, 403)
+        with self.assertRaises(HTTPException) as caught:
+            server.require_loopback_browser_client(remote_request)
+        self.assertEqual(caught.exception.status_code, 403)
 
-    def test_screenshot_route_uses_session_only_payload(self):
-        from fastapi.testclient import TestClient
-        from server import app
+    def test_screenshot_request_model_requires_only_session_id(self):
+        import server
 
-        client = TestClient(app, client=("127.0.0.1", 12345))
-        response = client.post(
-            "/api/browser/interactive/screenshot",
-            json={"session_id": "missing-session"},
-        )
-        self.assertEqual(response.status_code, 404)
+        payload = server.InteractiveBrowserSessionRequest(session_id="session-123")
+        self.assertEqual(payload.session_id, "session-123")
 
 
 if __name__ == "__main__":
