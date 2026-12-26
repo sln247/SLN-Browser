@@ -428,17 +428,17 @@ def stream_agent_task(payload: AgentTaskRequest):
             ) as response:
                 if response.status_code >= 400:
                     detail = "TinyFish API request failed (" + str(response.status_code) + ")."
-                    yield "event: error\\ndata: " + json.dumps({"message": detail}) + "\\n\\n"
+                    yield "event: error\ndata: " + json.dumps({"message": detail}) + "\n\n"
                     return
                 for line in response.iter_lines(decode_unicode=True):
                     if line:
-                        yield line + "\\n"
+                        yield line + "\n"
                     else:
-                        yield "\\n"
+                        yield "\n"
         except requests.RequestException as exc:
-            yield "event: error\\ndata: " + json.dumps(
+            yield "event: error\ndata: " + json.dumps(
                 {"message": "TinyFish connection error: " + type(exc).__name__}
-            ) + "\\n\\n"
+            ) + "\n\n"
 
     return StreamingResponse(
         event_stream(),
