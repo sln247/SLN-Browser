@@ -1,42 +1,46 @@
 # SLN Browser
 
-A lightweight, mobile-first Bangla/English browser and web-search interface with a small FastAPI backend.
+A lightweight, mobile-first Bangla/English web-search interface with a small FastAPI backend.
 
-## Current starter features
+## Current features
 
 - Responsive search page for Android and desktop browsers
-- Bangla and English interface labels
+- Bangla and English search queries
+- DuckDuckGo HTML and Bing RSS queried concurrently
+- Duplicate result URLs removed before results are displayed
+- Wikipedia (Bangla, then English) used as a fallback when web search sources return no results
+- Each result identifies its source
+- Recent searches stored locally in the browser
+- Extractive snippet overview (not an AI-generated answer)
 - Search endpoint: `POST /api/search`
 - Health endpoint: `GET /api/health`
-- Search results link to their original websites
-- Clear error reporting when the upstream search provider blocks or changes its response
 
 ## Run locally in Termux
 
-1. Install Python and create a project folder.
-2. Install dependencies:
+Install dependencies:
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-3. Start the server:
+Start the server:
 
 ```bash
-uvicorn server:app --host 0.0.0.0 --port 8000
+python -m uvicorn server:app --host 127.0.0.1 --port 8000 --loop asyncio --http h11
 ```
 
-4. Open `http://127.0.0.1:8000` in the phone browser.
+Open `http://127.0.0.1:8000` in the Android browser.
 
 ## API
 
 - `GET /api/health`
 - `POST /api/search` with JSON body: `{"q":"Bangladesh","limit":10}`
+- Interactive API documentation: `/docs`
 
-Interactive API documentation is available at `/docs`.
+## Search behavior and limitations
 
-## Important limitations
+DuckDuckGo's public HTML results page and Bing's public RSS search feed are requested in parallel. Both are public interfaces rather than guaranteed commercial search APIs; they may rate-limit, block automated traffic, or change their response formats. SLN Browser merges available results and removes duplicate URLs. If neither web source returns results, it tries the Wikimedia MediaWiki search API in Bangla and then English.
 
-The starter uses DuckDuckGo's public HTML results page without an official API key. Public search pages can rate-limit, block automated requests, or change their markup. This project reports those failures rather than inventing results. For dependable production search, connect a supported search API/provider and store its key in an environment variable.
+The overview shown above results is made from snippets returned by the sources. It is extractive and is **not** an AI-generated answer. No AI model or paid API key is currently required.
 
 This is a starter web application, not yet a full Android APK or a Chromium-based browser engine.
