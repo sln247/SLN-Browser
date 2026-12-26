@@ -57,7 +57,7 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
             await page.set_content(
                 """<!doctype html>
                 <html><head><title>SLN Browser CDP Fixture</title>
-                <style>body{min-height:2600px}#bottom{margin-top:1800px}</style>
+                <style>html,body{height:3200px;min-height:3200px;overflow-y:auto}#bottom{margin-top:1800px}</style>
                 </head><body>
                   <label for="query">Search</label>
                   <input id="query" type="text">
