@@ -11,7 +11,7 @@ TinyFish's public documentation describes a hosted product family, not a publish
 | Component | What it provides | SLN decision |
 |---|---|---|
 | Mako | Hosted web-native model for live workflows | Proprietary hosted component; no source code to embed. |
-| TinyAgent | Goal-driven browser task execution, tool orchestration, streamed progress and structured output | Keep as a clearly labeled optional cloud provider. It requires a TinyFish account/API key and metered credits for agent execution. |
+| TinyAgent | Goal-driven browser task execution, tool orchestration, streamed progress and structured output | Do not integrate. The API is proprietary; reproduce equivalent orchestration with SLN-owned tools and runtimes. |
 | TinyBrowser | Managed Chromium session with a CDP WebSocket endpoint; can be controlled by Playwright/Puppeteer/CDP clients | Use the public protocol as an interoperability reference, not as an open-source engine. |
 | TinyFetch | URL fetching, browser rendering and cleaned Markdown/HTML/JSON extraction | Optional external fetch provider; Hobby allowance is free within published limits but requires an API key. |
 | TinySearch | Ranked web search results with URLs/snippets | Optional external search provider; Hobby allowance is free within published limits but requires an API key. |
@@ -22,7 +22,7 @@ TinyFish's public documentation describes a hosted product family, not a publish
 
 ### Verified API details
 
-- TinyAgent: `POST https://agent.tinyfish.ai/v1/automation/run-sse`; the minimal request contains `url` and `goal`. The existing `tinyfish_agent.py` adapter uses the documented `X-API-Key` header and this SSE endpoint. The adapter does not currently expose every optional profile, proxy, webhook or structured-output setting.
+- TinyAgent: `POST https://agent.tinyfish.ai/v1/automation/run-sse`; the minimal request contains `url` and `goal`. SLN has reviewed the documented endpoint and request shape but intentionally does not call it or retain a TinyFish API adapter.
 - TinySearch: `GET https://api.search.tinyfish.ai?query=...` with `X-API-Key`.
 - TinyFetch: `POST https://api.fetch.tinyfish.ai` with an array of URLs and `X-API-Key`; the API accepts up to 10 URLs per request.
 - TinyBrowser: `POST https://api.browser.tinyfish.ai` creates a managed browser session and returns a CDP WebSocket URL; `DELETE https://api.browser.tinyfish.ai/{session_id}` closes it.
@@ -59,7 +59,7 @@ The current SLN architecture keeps the lightweight path separate from external p
 - `server.py`: public DuckDuckGo HTML/Lite, Bing RSS, Google News RSS and Wikipedia search adapters. These public interfaces can rate-limit or change; no paid search key is mandatory.
 - `browser_engine.py`: lightweight HTTP/HTML plus supported document extraction. It does not execute page JavaScript or control a real browser viewport.
 - `agent_hybrid.py`: bounded OpenAI/Gemini tool-calling loop with explicit tool schemas, page limits, evidence limits and a read-only policy. Without an optional model key, the deterministic SLN rule agent remains available.
-- `tinyfish_agent.py`: separate official TinyAgent SSE API adapter. It does not turn SLN Local into TinyFish and requires the user's TinyFish key/credits when selected.
+- TinyFish runtime APIs: intentionally not used. Public docs are research references only; SLN does not require a TinyFish account, key, SDK or wallet.
 - `playwright_backend.py`: SLN-authored optional Playwright/CDP adapter. It creates isolated contexts, validates public URLs, bounds sessions and screenshots, limits actions, and keeps the CDP endpoint server-side.
 - Agent routing: the existing `open_page`, `open_pages`, `click_link` and optional `scroll_page` tools can use the selected SLN Interactive backend. The autonomous agent is currently read-only; form submission and website mutations are not enabled.
 
@@ -74,11 +74,11 @@ The SLN-Browser repository currently has no root `LICENSE` file. Until the proje
 3. If adding MIT/Apache dependencies, preserve required copyright/license notices.
 4. Do not embed AGPL-3.0 Firecrawl or SearXNG source without a deliberate compliance decision.
 5. Do not copy AutoGPT's Polyform Shield platform code.
-6. Keep external TinyFish services clearly labeled; public API availability does not mean the hosted implementation is open source.
+6. Do not add TinyFish APIs, accounts, SDKs or hosted dependencies to the SLN runtime; implement required capabilities independently.
 
 ## 5. Next implementation priorities
 
-1. Add optional TinySearch and TinyFetch adapters behind explicit settings and the existing server-side TinyFish key. They must be off by default and clearly distinguish free Hobby quotas from metered TinyAgent/TinyBrowser usage.
+1. Improve SLN-owned search and fetch adapters independently; do not call TinySearch, TinyFetch, TinyAgent or TinyBrowser APIs.
 2. Benchmark Browser-Harness against Playwright for Android/Termux CDP connectivity before choosing a default interactive runtime.
 3. Add persistent task state, bounded observe/decide/act/verify cycles, cancellation, progress events and resumable checkpoints.
 4. Add safe browser profiles and encrypted credential storage only after an explicit threat model and confirmation UX.
