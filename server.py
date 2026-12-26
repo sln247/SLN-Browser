@@ -9,7 +9,7 @@ from email.utils import parsedate_to_datetime
 
 import requests
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -815,8 +815,24 @@ def select_agent_candidates(
     return selected, stats
 
 
-def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
-    """Run a task and release every browser session created by this Agent run."""
+class _ProgressStepList(list[dict[str, str]]):
+    """List-compatible step collector that persists snapshots as work advances."""
+
+    def __init__(self, on_change: Any = None) -> None:
+        super().__init__()
+        self._on_change = on_change
+
+    def append(self, step: dict[str, str]) -> None:
+        super().append(step)
+        if self._on_change is not None:
+            self._on_change(list(self))
+
+
+def _agent_run_execute(
+    payload: AgentPlanRequest,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """Run a task, persist live steps when requested, and release browser sessions."""
     if payload.browser_engine == "playwright_cdp":
         status = interactive_browser_status()
         if not status["available"]:
@@ -824,7 +840,19 @@ def _agent_run_execute(payload: AgentPlanRequest) -> dict[str, Any]:
     browser_backend = get_browser_backend(payload.browser_engine)
     agent_sessions: list[str] = []
     try:
-        return _agent_run_execute_inner(payload, agent_sessions, browser_backend)
+        def progress_callback(steps: list[dict[str, str]]) -> None:
+            if not run_id:
+                return
+            # A transient history-store issue must not abort a browser task.
+            try:
+                update_run_progress(run_id, steps)
+            except Exception:
+                pass
+
+        progress_hook = progress_callback if run_id else None
+        return _agent_run_execute_inner(
+            payload, agent_sessions, browser_backend, progress_hook
+        )
     finally:
         for session_id in dict.fromkeys(agent_sessions):
             try:
@@ -837,6 +865,7 @@ def _agent_run_execute_inner(
     payload: AgentPlanRequest,
     agent_sessions: list[str],
     browser_backend: Any,
+    progress_callback: Any = None,
 ) -> dict[str, Any]:
     """Run a bounded, read-only task using the selected SLN browser backend."""
     task = payload.task.strip()
@@ -871,7 +900,7 @@ def _agent_run_execute_inner(
     is_direct_url = bool(url_match)
     search_query = agent_search_query(task)
     target_pages = agent_target_page_count(task, is_direct_url)
-    steps: list[dict[str, str]] = []
+    steps = _ProgressStepList(progress_callback)
     findings: list[dict[str, str]] = []
     errors: list[str] = []
 
@@ -903,6 +932,8 @@ def _agent_run_execute_inner(
                 {"action": "hybrid_planning", "status": "completed",
                  "detail": "AI পরিস্থিতি অনুযায়ী সার্চ ও পেজ পড়ার পরবর্তী পদক্ষেপ নির্বাচন করেছে; Rule-Based safety limits কার্যকর।"}
             ] + hybrid_result["steps"]
+            if progress_callback is not None:
+                progress_callback(hybrid_steps)
             return {
                 "task": task,
                 "browser_engine": payload.browser_engine,
@@ -1214,7 +1245,33 @@ def _agent_run_execute_inner(
 
 
 # Persistent Agent run history (SQLite; standard library only).
-from agent_store import create_run, finish_run, list_runs, read_run
+from agent_store import create_run, finish_run, list_runs, read_run, update_run_progress
+
+
+def _execute_agent_background(run_id: str, payload: AgentPlanRequest) -> None:
+    """Execute a queued Agent run and persist its terminal result."""
+    try:
+        result = _agent_run_execute(payload, run_id=run_id)
+    except HTTPException as exc:
+        finish_run(run_id, "failed", {"error": str(exc.detail)})
+    except Exception as exc:
+        finish_run(run_id, "failed", {"error": type(exc).__name__})
+    else:
+        finish_run(run_id, result.get("status", "failed"), result)
+
+
+@app.post("/api/agent/start", status_code=202)
+def agent_start(
+    payload: AgentPlanRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, str]:
+    """Start an Agent run asynchronously; poll its history record for live steps."""
+    if payload.browser_engine == "playwright_cdp":
+        require_loopback_browser_client(request)
+    run_id = create_run(payload.task.strip())
+    background_tasks.add_task(_execute_agent_background, run_id, payload)
+    return {"run_id": run_id, "status": "running"}
 
 
 @app.post("/api/agent/run")
@@ -1223,7 +1280,7 @@ def agent_run(payload: AgentPlanRequest, request: Request) -> dict[str, Any]:
         require_loopback_browser_client(request)
     run_id = create_run(payload.task.strip())
     try:
-        result = _agent_run_execute(payload)
+        result = _agent_run_execute(payload, run_id=run_id)
     except HTTPException as exc:
         finish_run(run_id, "failed", {"error": str(exc.detail)})
         raise

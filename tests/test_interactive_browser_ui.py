@@ -3,6 +3,13 @@ import unittest
 
 
 class InteractiveBrowserUiTests(unittest.TestCase):
+    def test_agent_workspace_uses_async_run_and_live_progress_polling(self):
+        html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('fetch("/api/agent/start"', html)
+        self.assertIn('"/api/agent/history/" + encodeURIComponent(started.run_id)', html)
+        self.assertIn('setTimeout(resolve, 800)', html)
+        self.assertIn('লাইভ কাজের ধাপ', html)
+
     def test_browser_page_has_capability_discovery_and_real_controls(self):
         html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="browserEngine"', html)

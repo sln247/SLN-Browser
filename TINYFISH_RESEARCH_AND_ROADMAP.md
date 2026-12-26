@@ -140,7 +140,8 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ### Phase 3 — autonomous task execution (in progress)
 - Connected the existing planner's open/read/follow-link tools to the selected Playwright/CDP backend when configured.
 - Keep the agent read-only until a separate confirmation design for form submission and website mutations is implemented.
-- Still needed: richer observe -> decide -> act -> verify loops, progress events, retries, resumable checkpoints, and user-visible per-action confirmations.
+- Added asynchronous Agent run startup and SQLite-backed live step progress via `POST /api/agent/start` and `GET /api/agent/history/{run_id}`; the Agent workspace polls and renders steps while work continues. The existing synchronous `/api/agent/run` remains available for compatibility.
+- Still needed: cooperative cancellation, resumable checkpoints, bounded retry policies with per-step retry visibility, and user-visible per-action confirmations.
 - Verify source-backed extraction and comparisons with deterministic fixtures.
 
 ### Phase 4 — TinyFish-like workflows

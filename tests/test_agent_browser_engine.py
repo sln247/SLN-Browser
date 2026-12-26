@@ -8,6 +8,15 @@ import server
 
 
 class AgentBrowserEngineRoutingTests(unittest.TestCase):
+    def test_progress_step_list_publishes_each_new_step(self):
+        snapshots = []
+        steps = server._ProgressStepList(snapshots.append)
+        steps.append({"action": "search", "status": "running", "detail": "Searching"})
+        steps.append({"action": "search", "status": "completed", "detail": "Found sources"})
+        self.assertEqual(len(steps), 2)
+        self.assertEqual(len(snapshots), 2)
+        self.assertEqual(snapshots[-1][-1]["status"], "completed")
+
     def test_agent_request_defaults_to_local_http(self):
         payload = server.AgentPlanRequest(task="একটি ওয়েবসাইট পড়ো")
         self.assertEqual(payload.browser_engine, "local")

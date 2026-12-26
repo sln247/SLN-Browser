@@ -14,6 +14,54 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(len(routes), 1)
         self.assertEqual(routes[0].endpoint.__name__, "agent_run")
 
+    def test_agent_start_endpoint_is_registered(self):
+        routes = [
+            route for route in server.app.routes
+            if getattr(route, "path", None) == "/api/agent/start"
+            and "POST" in getattr(route, "methods", set())
+        ]
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0].endpoint.__name__, "agent_start")
+
+    def test_agent_start_queues_background_run_and_returns_id(self):
+        from fastapi import BackgroundTasks
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        payload = server.AgentPlanRequest(task="Find three sources about AI agents")
+        request = SimpleNamespace(
+            client=SimpleNamespace(host="127.0.0.1"),
+            headers={},
+        )
+        background = BackgroundTasks()
+        with patch("server.create_run", return_value="a" * 32) as create:
+            response = server.agent_start(payload, request, background)
+        create.assert_called_once_with(payload.task)
+        self.assertEqual(response, {"run_id": "a" * 32, "status": "running"})
+        self.assertEqual(len(background.tasks), 1)
+        self.assertEqual(background.tasks[0].func, server._execute_agent_background)
+
+    def test_background_worker_persists_terminal_result(self):
+        from unittest.mock import patch
+
+        payload = server.AgentPlanRequest(task="Read a public page")
+        result = {"status": "completed", "steps": [], "findings": []}
+        with patch("server._agent_run_execute", return_value=result) as execute:
+            with patch("server.finish_run") as finish:
+                server._execute_agent_background("run-123", payload)
+        execute.assert_called_once_with(payload, run_id="run-123")
+        finish.assert_called_once_with("run-123", "completed", result)
+
+    def test_background_worker_records_safe_failure(self):
+        from fastapi import HTTPException
+        from unittest.mock import patch
+
+        payload = server.AgentPlanRequest(task="Read a public page")
+        with patch("server._agent_run_execute", side_effect=HTTPException(503, "unavailable")):
+            with patch("server.finish_run") as finish:
+                server._execute_agent_background("run-456", payload)
+        finish.assert_called_once_with("run-456", "failed", {"error": "unavailable"})
+
     def test_history_endpoints_are_registered(self):
         paths = {
             route.path for route in server.app.routes
