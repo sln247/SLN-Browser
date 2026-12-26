@@ -526,7 +526,7 @@ def run_hybrid_agent(
                             if page_text.startswith(previous_text):
                                 addition = page_text[len(previous_text):]
                             else:
-                                addition = "\\n" + page_text if previous_text else page_text
+                                addition = "\n" + page_text if previous_text else page_text
                             remaining = max(0, MAX_EVIDENCE_CHARS - evidence_size)
                             addition = addition[:remaining]
                             evidence_size += len(addition)
