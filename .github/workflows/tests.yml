@@ -15,6 +15,10 @@ jobs:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Check out the branch ref explicitly; avoids fetching an unavailable
+          # synthetic/event SHA in restricted GitHub environments.
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
