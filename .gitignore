@@ -5,3 +5,4 @@ venv/
 .env
 *.log
 .DS_Store
+sln_agent.sqlite3\nsln_agent.sqlite3-shm\nsln_agent.sqlite3-wal\n
