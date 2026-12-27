@@ -54,13 +54,13 @@ SLN now includes its own lightweight HTML browser engine in `browser_engine.py`.
 - Navigate to public HTTP/HTTPS HTML pages
 - Extract page title, readable text, links and basic HTML forms
 - Follow an extracted link by its index
-- Submit basic GET/POST HTML forms with supplied field values
+- Submit safe basic GET/POST HTML forms only with an explicit `confirmed: true` flag from a direct localhost client; authentication, OTP, payment, purchase, transfer and other high-risk forms are blocked
 - A first transparent, rule-based task planner at `POST /api/agent/plan`
 
 New endpoints:
 - `POST /api/browser/navigate` — JSON: `{"url":"https://example.com"}`
 - `POST /api/browser/click` — JSON: `{"session_id":"...","index":0}`
-- `POST /api/browser/submit-form` — JSON: `{"session_id":"...","index":0,"fields":{"q":"hello"}}`
+- `POST /api/browser/submit-form` — JSON: `{"session_id":"...","index":0,"fields":{"q":"hello"},"confirmed":true}`. The endpoint is localhost-only, rejects requests without explicit confirmation, and blocks sensitive/high-risk forms.
 - `DELETE /api/browser/session/{session_id}` — explicitly close a session and release its HTTP connection pool; the oldest session is also closed when the 30-session capacity is exceeded.
 - `POST /api/agent/plan` — JSON: `{"task":"Open https://example.com and inspect the page"}`
 - `POST /api/agent/run` — JSON: `{"task":"Research a topic or open https://example.com"}`; searches when no URL is supplied, then reads a bounded set of public pages through the selected SLN browser engine and returns extracted source snippets and step status. Transient page-read timeouts, connection failures and upstream 502/503/504 responses receive at most one short retry; 429 rate limits and policy/client errors are not retried. `POST /api/agent/start` starts the same workflow in the background and returns a `run_id`; poll `GET /api/agent/history/{run_id}` to see persisted step-by-step progress before the final result. Request cooperative cancellation with `POST /api/agent/history/{run_id}/cancel`; cancellation is checked between planner turns, tool calls and browser/search stages, while an already-running network request is allowed to finish or time out. Completed findings are retained. The Agent workspace exposes a Cancel button while a background run is active. Incomplete or cancelled runs with saved results can be continued through `POST /api/agent/history/{run_id}/resume`; the workspace offers a Resume button and skips previously collected source URLs.
