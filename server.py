@@ -754,6 +754,12 @@ def browser_interactive_close_session(session_id: str, request: Request) -> dict
     return {"closed": True, "session_id": session_id}
 
 
+@app.on_event("startup")
+def recover_interrupted_agent_runs() -> None:
+    """Make runs interrupted by a previous process restart resumable."""
+    recover_interrupted_runs()
+
+
 @app.on_event("shutdown")
 def shutdown_browser_backends() -> None:
     try:
@@ -912,13 +918,30 @@ def _agent_run_execute(
             except Exception:
                 pass
 
+        def checkpoint_callback(
+            steps: list[dict[str, str]],
+            findings: list[dict[str, str]],
+        ) -> None:
+            if not run_id:
+                return
+            with _AGENT_CANCEL_LOCK:
+                pending = _AGENT_PENDING_ACTIONS.get(run_id)
+                pending_snapshot = dict(pending) if pending else None
+            try:
+                update_run_progress(run_id, steps, pending_snapshot, findings)
+            except Exception:
+                # Search/read work continues if the optional history store is temporarily unavailable.
+                pass
+
         progress_hook = progress_callback if run_id else None
+        checkpoint_hook = checkpoint_callback if run_id else None
         with _AGENT_CANCEL_LOCK:
             approval_enabled = bool(run_id and run_id in _AGENT_APPROVAL_EVENTS)
         try:
             return _agent_run_execute_inner(
                 payload, agent_sessions, browser_backend, progress_hook,
                 cancel_event, resume_findings, approval_enabled, run_id,
+                checkpoint_hook,
             )
         except AgentRunCancelled as exc:
             cancelled_steps = exc.steps + [{
@@ -954,6 +977,7 @@ def _agent_run_execute_inner(
     resume_findings: list[dict[str, str]] | None = None,
     approval_enabled: bool = False,
     run_id: str | None = None,
+    checkpoint_callback: Any = None,
 ) -> dict[str, Any]:
     """Run a bounded task; any form submission pauses for explicit user approval."""
     task = payload.task.strip()
@@ -1101,12 +1125,30 @@ def _agent_run_execute_inner(
             "action": "resume_checkpoint", "status": "completed",
             "detail": f"আগের run থেকে {len(findings)}টি সম্পন্ন উৎস পুনরুদ্ধার করা হয়েছে",
         })
+        if checkpoint_callback is not None:
+            checkpoint_callback(list(steps), list(findings))
 
     def check_cancelled() -> None:
         if cancel_event is not None and cancel_event.is_set():
             raise AgentRunCancelled(steps, findings, errors)
 
     check_cancelled()
+
+    def sync_hybrid_progress(hybrid_steps: list[dict[str, str]]) -> None:
+        steps[:] = hybrid_steps
+        if progress_callback is not None:
+            progress_callback(list(steps))
+
+    def sync_hybrid_checkpoint(
+        hybrid_steps: list[dict[str, str]],
+        hybrid_findings: list[dict[str, str]],
+    ) -> None:
+        steps[:] = hybrid_steps
+        findings[:] = [
+            dict(item) for item in hybrid_findings if isinstance(item, dict)
+        ]
+        if checkpoint_callback is not None:
+            checkpoint_callback(list(steps), list(findings))
 
     # Optional model-directed planning; deterministic workflow remains fallback.
     from agent_hybrid import run_hybrid_agent, hybrid_ai_enabled
@@ -1134,7 +1176,8 @@ def _agent_run_execute_inner(
                 else None
             ),
             cancel_check=check_cancelled,
-            progress_callback=progress_callback,
+            progress_callback=sync_hybrid_progress,
+            checkpoint_callback=sync_hybrid_checkpoint,
         )
         check_cancelled()
         if hybrid_result is None and payload.browser_engine == "playwright_cdp":
@@ -1387,6 +1430,8 @@ def _agent_run_execute_inner(
                     "document_type": page.get("document_type", "html"),
                 })
                 steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
+                if checkpoint_callback is not None:
+                    checkpoint_callback(list(steps), list(findings))
                 if len(findings) >= target_pages:
                     break
         if len(findings) >= target_pages:
@@ -1459,6 +1504,8 @@ def _agent_run_execute_inner(
                             "document_type": page.get("document_type", "html"),
                         })
                         steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
+                        if checkpoint_callback is not None:
+                            checkpoint_callback(list(steps), list(findings))
             except HTTPException as exc:
                 steps.append({"action": "search_retry", "status": "failed", "detail": str(exc.detail)})
 
@@ -1507,7 +1554,7 @@ def _agent_run_execute_inner(
 
 
 # Persistent Agent run history (SQLite; standard library only).
-from agent_store import create_run, finish_run, list_runs, read_run, update_run_progress
+from agent_store import create_run, finish_run, list_runs, read_run, recover_interrupted_runs, update_run_progress
 
 
 def _execute_agent_background(
@@ -1524,9 +1571,21 @@ def _execute_agent_background(
                 resume_findings=resume_findings,
             )
         except HTTPException as exc:
-            finish_run(run_id, "failed", {"error": str(exc.detail)})
+            finish_run(run_id, "failed", {
+                "task": payload.task.strip(),
+                "browser_engine": payload.browser_engine,
+                "steps": [],
+                "findings": [],
+                "error": str(exc.detail),
+            })
         except Exception as exc:
-            finish_run(run_id, "failed", {"error": type(exc).__name__})
+            finish_run(run_id, "failed", {
+                "task": payload.task.strip(),
+                "browser_engine": payload.browser_engine,
+                "steps": [],
+                "findings": [],
+                "error": type(exc).__name__,
+            })
         else:
             finish_run(run_id, result.get("status", "failed"), result)
     finally:
@@ -1547,7 +1606,7 @@ def agent_start(
     """Start an Agent run asynchronously; poll its history record for live steps."""
     if payload.browser_engine == "playwright_cdp":
         require_loopback_browser_client(request)
-    run_id = create_run(payload.task.strip())
+    run_id = create_run(payload.task.strip(), payload.browser_engine)
     cancel_event = threading.Event()
     with _AGENT_CANCEL_LOCK:
         _AGENT_CANCEL_EVENTS[run_id] = cancel_event
@@ -1585,7 +1644,7 @@ def agent_resume(
         task=previous["task"],
         browser_engine=engine,
     )
-    new_run_id = create_run(payload.task.strip())
+    new_run_id = create_run(payload.task.strip(), engine)
     cancel_event = threading.Event()
     with _AGENT_CANCEL_LOCK:
         _AGENT_CANCEL_EVENTS[new_run_id] = cancel_event
@@ -1661,14 +1720,26 @@ def agent_approval(
 def agent_run(payload: AgentPlanRequest, request: Request) -> dict[str, Any]:
     if payload.browser_engine == "playwright_cdp":
         require_loopback_browser_client(request)
-    run_id = create_run(payload.task.strip())
+    run_id = create_run(payload.task.strip(), payload.browser_engine)
     try:
         result = _agent_run_execute(payload, run_id=run_id)
     except HTTPException as exc:
-        finish_run(run_id, "failed", {"error": str(exc.detail)})
+        finish_run(run_id, "failed", {
+            "task": payload.task.strip(),
+            "browser_engine": payload.browser_engine,
+            "steps": [],
+            "findings": [],
+            "error": str(exc.detail),
+        })
         raise
     except Exception as exc:
-        finish_run(run_id, "failed", {"error": type(exc).__name__})
+        finish_run(run_id, "failed", {
+            "task": payload.task.strip(),
+            "browser_engine": payload.browser_engine,
+            "steps": [],
+            "findings": [],
+            "error": type(exc).__name__,
+        })
         raise HTTPException(status_code=500, detail="Agent কাজটি সম্পন্ন করতে পারেনি।") from exc
     finish_run(run_id, result.get("status", "failed"), result)
     return {**result, "run_id": run_id}

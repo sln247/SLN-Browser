@@ -58,6 +58,69 @@ class AgentStoreTests(unittest.TestCase):
         self.assertEqual(record["status"], "running")
         self.assertEqual(record["result"]["pending_confirmation"], pending)
 
+    def test_findings_checkpoint_survives_later_step_only_updates(self):
+        run_id = agent_store.create_run("Research a topic", "playwright_cdp")
+        findings = [{
+            "title": "Example",
+            "url": "https://example.com",
+            "source": "Example source",
+            "snippet": "Saved evidence",
+            "document_type": "html",
+        }]
+        agent_store.update_run_progress(
+            run_id,
+            [{"action": "extract", "status": "completed", "detail": "Read source"}],
+            findings=findings,
+        )
+        agent_store.update_run_progress(
+            run_id,
+            [{"action": "synthesis", "status": "running", "detail": "Preparing answer"}],
+        )
+        record = agent_store.read_run(run_id)
+        self.assertEqual(record["status"], "running")
+        self.assertEqual(record["result"]["findings"], findings)
+        self.assertEqual(record["result"]["browser_engine"], "playwright_cdp")
+        self.assertEqual(record["result"]["steps"][0]["action"], "synthesis")
+
+    def test_startup_recovery_marks_runs_partial_or_failed_and_discards_stale_approval(self):
+        with_findings = agent_store.create_run("Research with evidence", "playwright_cdp")
+        without_findings = agent_store.create_run("Research without evidence")
+        finding = {
+            "title": "Example",
+            "url": "https://example.com",
+            "source": "Example source",
+            "snippet": "Saved evidence",
+            "document_type": "html",
+        }
+        agent_store.update_run_progress(
+            with_findings,
+            [{"action": "extract", "status": "completed", "detail": "Read source"}],
+            pending_confirmation={
+                "request_id": "a" * 32,
+                "action_url": "https://example.com/submit",
+                "method": "POST",
+            },
+            findings=[finding],
+        )
+        agent_store.update_run_progress(
+            without_findings,
+            [{"action": "search", "status": "completed", "detail": "Searching"}],
+        )
+
+        summary = agent_store.recover_interrupted_runs()
+
+        recovered = agent_store.read_run(with_findings)
+        failed = agent_store.read_run(without_findings)
+        self.assertEqual(summary, {"recovered": 2, "partial": 1, "failed": 1})
+        self.assertEqual(recovered["status"], "partial")
+        self.assertEqual(recovered["result"]["findings"], [finding])
+        self.assertEqual(recovered["result"]["browser_engine"], "playwright_cdp")
+        self.assertNotIn("pending_confirmation", recovered["result"])
+        self.assertEqual(recovered["result"]["steps"][-1]["action"], "recovery")
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["result"]["findings"], [])
+        self.assertEqual(failed["result"]["steps"][-1]["action"], "recovery")
+
     def test_progress_is_bounded_to_recent_steps(self):
         run_id = agent_store.create_run("Research a topic")
         steps = [

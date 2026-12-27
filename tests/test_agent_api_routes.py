@@ -46,7 +46,7 @@ class AgentRouteTests(unittest.TestCase):
         run_id = "a" * 32
         with patch("server.create_run", return_value=run_id) as create:
             response = server.agent_start(payload, request, background)
-        create.assert_called_once_with(payload.task)
+        create.assert_called_once_with(payload.task, payload.browser_engine)
         self.assertEqual(response, {"run_id": run_id, "status": "running"})
         self.assertEqual(len(background.tasks), 1)
         self.assertEqual(background.tasks[0].func, server._execute_agent_background)
@@ -99,7 +99,13 @@ class AgentRouteTests(unittest.TestCase):
             payload, run_id="run-456", cancel_event=cancel_event,
             resume_findings=None,
         )
-        finish.assert_called_once_with("run-456", "failed", {"error": "unavailable"})
+        finish.assert_called_once_with("run-456", "failed", {
+            "task": payload.task.strip(),
+            "browser_engine": payload.browser_engine,
+            "steps": [],
+            "findings": [],
+            "error": "unavailable",
+        })
 
     def test_remote_interactive_agent_start_is_rejected_before_queueing(self):
         from fastapi import BackgroundTasks, HTTPException
@@ -143,7 +149,7 @@ class AgentRouteTests(unittest.TestCase):
         previous = {
             "task": "https://example.com",
             "status": "cancelled",
-            "result": {"browser_engine": "local", "findings": [finding]},
+            "result": {"browser_engine": "playwright_cdp", "findings": [finding]},
         }
         request = SimpleNamespace(
             client=SimpleNamespace(host="127.0.0.1"),
@@ -151,7 +157,7 @@ class AgentRouteTests(unittest.TestCase):
         )
         background = BackgroundTasks()
         with patch("server.read_run", return_value=previous):
-            with patch("server.create_run", return_value=new_id):
+            with patch("server.create_run", return_value=new_id) as create:
                 response = server.agent_resume(old_id, request, background)
         self.assertEqual(response, {
             "run_id": new_id, "status": "running", "resumed_from": old_id
@@ -160,8 +166,9 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(background.tasks[0].func, server._execute_agent_background)
         self.assertEqual(background.tasks[0].args[0:2], (
             new_id,
-            server.AgentPlanRequest(task=previous["task"], browser_engine="local"),
+            server.AgentPlanRequest(task=previous["task"], browser_engine="playwright_cdp"),
         ))
+        create.assert_called_once_with(previous["task"], "playwright_cdp")
         self.assertIsInstance(background.tasks[0].args[2], threading.Event)
         self.assertEqual(background.tasks[0].args[3], [finding])
         with server._AGENT_CANCEL_LOCK:
@@ -379,6 +386,12 @@ class AgentRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 server.agent_cancel("e" * 32)
         self.assertEqual(caught.exception.status_code, 409)
+
+    def test_startup_registers_interrupted_run_recovery(self):
+        self.assertIn(
+            server.recover_interrupted_agent_runs,
+            server.app.router.on_startup,
+        )
 
     def test_history_endpoints_are_registered(self):
         paths = {

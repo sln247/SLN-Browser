@@ -17,6 +17,14 @@ class InteractiveBrowserUiTests(unittest.TestCase):
         self.assertIn('প্রত্যাখ্যান', html)
         self.assertIn('Destination', html)
 
+    def test_agent_workspace_lists_saved_runs_for_resume_after_restart(self):
+        html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="agentRunHistory"', html)
+        self.assertIn('fetch("/api/agent/history?limit=10"', html)
+        self.assertIn('pendingResumeRunId = run.id', html)
+        self.assertIn('agentTaskForm.requestSubmit()', html)
+        self.assertIn('loadAgentRunHistory()', html)
+
     def test_agent_workspace_exposes_cooperative_cancel_control(self):
         html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="agentCancelButton"', html)

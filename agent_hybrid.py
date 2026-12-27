@@ -192,6 +192,7 @@ def run_hybrid_agent(
     form_submit_fn: Callable[[str, str], dict[str, Any]] | None = None,
     cancel_check: Callable[[], None] | None = None,
     progress_callback: Callable[[list[dict[str, str]]], None] | None = None,
+    checkpoint_callback: Callable[[list[dict[str, str]], list[dict[str, str]]], None] | None = None,
 ) -> dict[str, Any] | None:
     """Run a small model-directed tool loop; None means deterministic fallback."""
     provider = selected_ai_provider()
@@ -439,6 +440,8 @@ def run_hybrid_agent(
                                 }
                                 if page_text:
                                     findings.append(finding)
+                                    if checkpoint_callback is not None:
+                                        checkpoint_callback(list(steps), list(findings))
                                     evidence_by_url[finding["url"]] = page_text
                                 page_session_id = str(page.get("session_id", ""))[:64]
                                 if len(page_session_id) == 32:
@@ -500,6 +503,8 @@ def run_hybrid_agent(
                             }
                             if text:
                                 findings.append(finding)
+                                if checkpoint_callback is not None:
+                                    checkpoint_callback(list(steps), list(findings))
                                 evidence_by_url[finding["url"]] = text
                             page_session_id = str(page.get("session_id", ""))[:64]
                             if len(page_session_id) == 32:
@@ -560,6 +565,8 @@ def run_hybrid_agent(
                                 }
                                 if text:
                                     findings.append(finding)
+                                    if checkpoint_callback is not None:
+                                        checkpoint_callback(list(steps), list(findings))
                                     evidence_by_url[finding["url"]] = text
                                 result = {"ok": True, "page": {
                                     **finding,

@@ -79,7 +79,7 @@ Agent runs are now recorded in a local SQLite database using Python's standard l
 - `GET /api/agent/history/{run_id}` returns one saved run and its result.
 - Set `SLN_AGENT_DB` to choose a database path; the default is `sln_agent.sqlite3`.
 
-The Agent now supports findings-level resume for cancelled, partial or failed runs; full browser-session snapshots and long-term semantic memory are not included. Hybrid AI planning remains optional, with the deterministic rule planner as fallback. Both paths remain non-submitting by default; explicit public form submission is available only in Interactive mode after a separate user approval. Text-field filling also requires an explicit request. Run tests with `python -m unittest discover -s tests -v`.
+The Agent now persists bounded findings checkpoints as sources are read and automatically recovers interrupted runs on server startup. Recent Agent runs remain visible in the workspace, where partial/failed/cancelled tasks can be resumed after a restart; previously collected source URLs are skipped. This is findings-level recovery, not a full browser DOM/session snapshot. Hybrid AI planning remains optional, with the deterministic rule planner as fallback. Both paths remain non-submitting by default; explicit public form submission is available only in Interactive mode after a separate user approval. Text-field filling also requires an explicit request. Run tests with `python -m unittest discover -s tests -v`.
 
 
 ## Agent document extraction
