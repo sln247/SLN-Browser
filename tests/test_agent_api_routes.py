@@ -157,7 +157,7 @@ class AgentRouteTests(unittest.TestCase):
         )
         background = BackgroundTasks()
         with patch("server.read_run", return_value=previous):
-            with patch("server.create_run", return_value=new_id):
+            with patch("server.create_run", return_value=new_id) as create:
                 response = server.agent_resume(old_id, request, background)
         self.assertEqual(response, {
             "run_id": new_id, "status": "running", "resumed_from": old_id
