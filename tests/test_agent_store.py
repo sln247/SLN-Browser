@@ -83,7 +83,7 @@ class AgentStoreTests(unittest.TestCase):
         self.assertEqual(record["result"]["steps"][0]["action"], "synthesis")
 
     def test_startup_recovery_marks_runs_partial_or_failed_and_discards_stale_approval(self):
-        with_findings = agent_store.create_run("Research with evidence")
+        with_findings = agent_store.create_run("Research with evidence", "playwright_cdp")
         without_findings = agent_store.create_run("Research without evidence")
         finding = {
             "title": "Example",
@@ -114,6 +114,7 @@ class AgentStoreTests(unittest.TestCase):
         self.assertEqual(summary, {"recovered": 2, "partial": 1, "failed": 1})
         self.assertEqual(recovered["status"], "partial")
         self.assertEqual(recovered["result"]["findings"], [finding])
+        self.assertEqual(recovered["result"]["browser_engine"], "playwright_cdp")
         self.assertNotIn("pending_confirmation", recovered["result"])
         self.assertEqual(recovered["result"]["steps"][-1]["action"], "recovery")
         self.assertEqual(failed["status"], "failed")
