@@ -645,6 +645,10 @@
       document.getElementById("drawerBackdrop").classList.remove("open");
       if (name === "monitor") loadMonitorList();
       if (name === "dataset") loadDatasetList();
+      if (name !== "dataset" && datasetPollTimer) {
+        clearTimeout(datasetPollTimer);
+        datasetPollTimer = null;
+      }
       window.scrollTo({top:0,behavior:"smooth"});
     }
     const agentTaskForm = document.getElementById("agentTaskForm");
@@ -1262,6 +1266,8 @@
     const datasetJobList = document.getElementById("datasetJobList");
     const datasetDetail = document.getElementById("datasetDetail");
 
+    let datasetPollTimer = null;
+
     async function datasetApi(url, options = {}) {
       const response = await fetch(url, {
         ...options,
@@ -1354,6 +1360,10 @@
 
     async function loadDatasetList() {
       if (!datasetJobList) return;
+      if (datasetPollTimer) {
+        clearTimeout(datasetPollTimer);
+        datasetPollTimer = null;
+      }
       try {
         const data = await datasetApi("/api/datasets?limit=20");
         datasetJobList.replaceChildren();
@@ -1418,6 +1428,9 @@
           card.append(actions);
           datasetJobList.append(card);
         });
+        if (jobs.some(job => job.status === "running")) {
+          datasetPollTimer = setTimeout(loadDatasetList, 3000);
+        }
       } catch (error) {
         datasetJobList.replaceChildren(workspaceNode("p", error.message));
       }
