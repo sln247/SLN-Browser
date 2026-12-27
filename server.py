@@ -549,7 +549,10 @@ def create_web_monitor(
     request: Request,
 ) -> dict[str, Any]:
     require_loopback_browser_client(request)
-    return monitor_store.create_monitor(payload.query, payload.interval_minutes)
+    try:
+        return monitor_store.create_monitor(payload.query, payload.interval_minutes)
+    except ValueError as exc:
+        raise HTTPException(429, str(exc)) from exc
 
 
 @app.get("/api/monitors")
