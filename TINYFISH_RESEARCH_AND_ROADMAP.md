@@ -1,7 +1,7 @@
 # TinyFish Research and SLN Browser Engineering Roadmap
 
 **Audit date:** 2026-12-27  
-**Repository baseline:** `main` at `9159b6cb367f3dff2025e65d5a333cfc9c2ed9d61dc3ab3be134726fb5bfdbd3`
+**Repository baseline:** `main` at `ac848aa2f1a56563d927500a5affe7244f2e6c56953883cab4128f322b691be0`
 
 This document separates publicly documented TinyFish behavior, open-source reference code, and SLN's independently implemented capabilities. It is not a claim that SLN has already reached feature parity.
 
@@ -96,7 +96,7 @@ The SLN Local HTTP browser does **not** render a graphical page, execute page Ja
 
 The current default dependency set is intentionally small: FastAPI, Uvicorn, Requests, BeautifulSoup and pypdf. The optional OpenAI Agents package is separated into `requirements-agent.txt`.
 
-The PR #48 CI workflow completed successfully: 178 unit tests passed on each of Python 3.11, 3.12, 3.13 and 3.14, and the dedicated headless Chromium/CDP browser-smoke job passed. This verifies CI tests only; it does not verify live public-provider reliability or Android/Termux ADB integration.
+The PR #49 CI workflow completed successfully: 192 unit tests passed on each of Python 3.11, 3.12, 3.13 and 3.14, and the dedicated headless Chromium/CDP browser-smoke job passed (2 tests). This verifies CI tests only; it does not verify live public-provider reliability or Android/Termux ADB integration.
 
 ## 5. Target SLN architecture
 
@@ -153,7 +153,8 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ### Phase 4 — TinyFish-like workflows
 - Research reports, structured extraction/comparison, CSV export and source provenance are implemented in the existing Agent workspaces.
 - Added durable read-only scheduled web monitoring using SLN's public search adapters, SQLite snapshots, atomic job leases, change detection, pause/resume/delete controls and a mobile UI. It checks public search-result changes rather than authenticated page DOM changes; it is not a full TinyMonitor clone.
-- Still needed: a dedicated schema-driven Dataset Builder with durable jobs, validated per-row evidence and export history.
+- Added a schema-driven Dataset Builder with durable job history, up to 12 requested fields and four source rows per job. It reuses the existing structured-comparison evidence validator, leaves unsupported cells blank, supports cancellation/restart reconciliation and CSV export with spreadsheet formula-injection protection. Jobs are localhost-only, limited to two concurrent jobs and retain up to 100 terminal records.
+- Current limitation: schema extraction requires an optional OpenAI/Gemini provider key; without one, SLN can collect sources but cannot promise arbitrary structured field extraction. Multi-batch collection beyond four sources and export history remain future work.
 
 ### Phase 5 — security and release
 - Harden DNS rebinding/SSRF protections and redirect handling.
