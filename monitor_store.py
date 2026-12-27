@@ -115,6 +115,7 @@ def create_monitor(query: str, interval_minutes: int) -> dict[str, Any]:
     monitor_id = uuid.uuid4().hex
     now = _iso()
     with _LOCK, _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         active_count = db.execute(
             "SELECT COUNT(*) FROM web_monitors WHERE status='active'"
         ).fetchone()[0]
