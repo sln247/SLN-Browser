@@ -145,7 +145,7 @@ class DatasetBuilderTests(unittest.TestCase):
         )
         csv_text = dataset_to_csv(dataset)
         self.assertTrue(csv_text.startswith("\ufeff"))
-        self.assertIn('"Source title","Source URL","Source","Name","Name evidence"', csv_text)
+        self.assertIn("Source title,Source URL,Source,Name,Name evidence", csv_text)
         self.assertIn('"Alpha, Inc."', csv_text)
         self.assertIn('"Name: ""Alpha, Inc."""', csv_text)
 
