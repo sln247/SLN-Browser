@@ -46,7 +46,7 @@ class AgentRouteTests(unittest.TestCase):
         run_id = "a" * 32
         with patch("server.create_run", return_value=run_id) as create:
             response = server.agent_start(payload, request, background)
-        create.assert_called_once_with(payload.task)
+        create.assert_called_once_with(payload.task, payload.browser_engine)
         self.assertEqual(response, {"run_id": run_id, "status": "running"})
         self.assertEqual(len(background.tasks), 1)
         self.assertEqual(background.tasks[0].func, server._execute_agent_background)
@@ -99,7 +99,13 @@ class AgentRouteTests(unittest.TestCase):
             payload, run_id="run-456", cancel_event=cancel_event,
             resume_findings=None,
         )
-        finish.assert_called_once_with("run-456", "failed", {"error": "unavailable"})
+        finish.assert_called_once_with("run-456", "failed", {
+            "task": payload.task.strip(),
+            "browser_engine": payload.browser_engine,
+            "steps": [],
+            "findings": [],
+            "error": "unavailable",
+        })
 
     def test_remote_interactive_agent_start_is_rejected_before_queueing(self):
         from fastapi import BackgroundTasks, HTTPException
