@@ -68,6 +68,12 @@ class MonitorStoreTests(unittest.TestCase):
             [monitor["id"]],
         )
 
+    def test_active_monitor_capacity_is_bounded(self):
+        for index in range(20):
+            monitor_store.create_monitor("Public update " + str(index), 60)
+        with self.assertRaises(ValueError):
+            monitor_store.create_monitor("One too many active monitors", 60)
+
     def test_delete_monitor_removes_its_history(self):
         monitor = monitor_store.create_monitor("Test query", 15)
         monitor_store.complete_monitor(
