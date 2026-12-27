@@ -1571,9 +1571,21 @@ def _execute_agent_background(
                 resume_findings=resume_findings,
             )
         except HTTPException as exc:
-            finish_run(run_id, "failed", {"error": str(exc.detail)})
+            finish_run(run_id, "failed", {
+                "task": payload.task.strip(),
+                "browser_engine": payload.browser_engine,
+                "steps": [],
+                "findings": [],
+                "error": str(exc.detail),
+            })
         except Exception as exc:
-            finish_run(run_id, "failed", {"error": type(exc).__name__})
+            finish_run(run_id, "failed", {
+                "task": payload.task.strip(),
+                "browser_engine": payload.browser_engine,
+                "steps": [],
+                "findings": [],
+                "error": type(exc).__name__,
+            })
         else:
             finish_run(run_id, result.get("status", "failed"), result)
     finally:
@@ -1594,7 +1606,7 @@ def agent_start(
     """Start an Agent run asynchronously; poll its history record for live steps."""
     if payload.browser_engine == "playwright_cdp":
         require_loopback_browser_client(request)
-    run_id = create_run(payload.task.strip())
+    run_id = create_run(payload.task.strip(), payload.browser_engine)
     cancel_event = threading.Event()
     with _AGENT_CANCEL_LOCK:
         _AGENT_CANCEL_EVENTS[run_id] = cancel_event
@@ -1632,7 +1644,7 @@ def agent_resume(
         task=previous["task"],
         browser_engine=engine,
     )
-    new_run_id = create_run(payload.task.strip())
+    new_run_id = create_run(payload.task.strip(), engine)
     cancel_event = threading.Event()
     with _AGENT_CANCEL_LOCK:
         _AGENT_CANCEL_EVENTS[new_run_id] = cancel_event
@@ -1708,14 +1720,26 @@ def agent_approval(
 def agent_run(payload: AgentPlanRequest, request: Request) -> dict[str, Any]:
     if payload.browser_engine == "playwright_cdp":
         require_loopback_browser_client(request)
-    run_id = create_run(payload.task.strip())
+    run_id = create_run(payload.task.strip(), payload.browser_engine)
     try:
         result = _agent_run_execute(payload, run_id=run_id)
     except HTTPException as exc:
-        finish_run(run_id, "failed", {"error": str(exc.detail)})
+        finish_run(run_id, "failed", {
+            "task": payload.task.strip(),
+            "browser_engine": payload.browser_engine,
+            "steps": [],
+            "findings": [],
+            "error": str(exc.detail),
+        })
         raise
     except Exception as exc:
-        finish_run(run_id, "failed", {"error": type(exc).__name__})
+        finish_run(run_id, "failed", {
+            "task": payload.task.strip(),
+            "browser_engine": payload.browser_engine,
+            "steps": [],
+            "findings": [],
+            "error": type(exc).__name__,
+        })
         raise HTTPException(status_code=500, detail="Agent কাজটি সম্পন্ন করতে পারেনি।") from exc
     finish_run(run_id, result.get("status", "failed"), result)
     return {**result, "run_id": run_id}
