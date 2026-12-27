@@ -17,6 +17,43 @@ class AgentBrowserEngineRoutingTests(unittest.TestCase):
         self.assertEqual(len(snapshots), 2)
         self.assertEqual(snapshots[-1][-1]["status"], "completed")
 
+    def test_cancelled_hybrid_run_keeps_findings_collected_before_cancellation(self):
+        import threading
+        from unittest.mock import Mock
+        import agent_hybrid
+
+        payload = server.AgentPlanRequest(task="Research example.com")
+        cancel_event = threading.Event()
+        finding = {
+            "title": "Example",
+            "url": "https://example.com",
+            "source": "SLN Browser",
+            "snippet": "Checkpointed evidence",
+            "document_type": "html",
+        }
+        backend = SimpleNamespace(close_session=Mock())
+
+        def fake_hybrid(task, search_fn, open_fn, **kwargs):
+            steps = [{"action": "ai_open_page", "status": "completed", "detail": "Read example"}]
+            kwargs["progress_callback"](steps)
+            kwargs["checkpoint_callback"](steps, [finding])
+            cancel_event.set()
+            return None
+
+        with patch("server.get_browser_backend", return_value=backend):
+            with patch("server.update_run_progress") as persist:
+                with patch.object(agent_hybrid, "hybrid_ai_enabled", return_value=True):
+                    with patch.object(agent_hybrid, "run_hybrid_agent", side_effect=fake_hybrid):
+                        result = server._agent_run_execute(
+                            payload, run_id="f" * 32, cancel_event=cancel_event
+                        )
+
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(result["findings"], [finding])
+        self.assertEqual(result["steps"][0]["action"], "ai_open_page")
+        self.assertEqual(result["steps"][-1]["action"], "cancel")
+        self.assertTrue(persist.called)
+
     def test_pre_cancelled_agent_returns_cancelled_without_opening_pages(self):
         import threading
 
