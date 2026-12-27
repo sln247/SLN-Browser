@@ -262,6 +262,10 @@
       <div id="agentRunStatus" role="status" style="color:var(--muted);margin:14px 2px"></div>
       <section id="agentRunSteps"></section>
       <section id="agentRunFindings"></section>
+      <section id="agentRunHistory" aria-label="Agent task history" style="margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px">
+        <h3 style="margin:0 0 10px">সাম্প্রতিক Agent কাজ</h3>
+        <p style="margin:0;color:var(--muted);font-size:12px">সার্ভার বন্ধ হয়ে গেলেও সংরক্ষিত কাজ এখান থেকে আবার চালানো যাবে।</p>
+      </section>
       <p style="font-size:12px;color:var(--muted);line-height:1.6">SLN Local ইঞ্জিন HTML/PDF/DOCX পড়ে। SLN Interactive নির্বাচন করলে কনফিগার করা CDP browser দিয়ে JavaScript-rendered page পড়া, link follow ও scroll করা যায়; এই Agent নিজে থেকে form submit করে না; আপনি স্পষ্টভাবে চাইলে প্রতিটি public form submit-এর আগে destination ও method দেখিয়ে অনুমোদন চাইবে। Login, password, OTP, payment বা purchase form submit করা যাবে না। SLN কোনো TinyFish API, account বা cloud dependency ব্যবহার করে না। Cancel হলো cooperative: চলমান HTTP/CDP request শেষ বা timeout হওয়া পর্যন্ত সামান্য সময় লাগতে পারে।</p>
     </section>
 
@@ -611,6 +615,7 @@
     const agentTaskForm = document.getElementById("agentTaskForm");
     const agentEngine = document.getElementById("agentEngine");
     const agentCancelButton = document.getElementById("agentCancelButton");
+    const agentRunHistory = document.getElementById("agentRunHistory");
     let activeAgentRunId = null;
     let agentCancelRequested = false;
     let pendingResumeRunId = null;
@@ -640,6 +645,64 @@
     }
     agentEngine.addEventListener("change", updateAgentEngineHint);
     loadAgentBrowserCapabilities();
+
+    async function loadAgentRunHistory() {
+      if (!agentRunHistory) return;
+      try {
+        const response = await fetch("/api/agent/history?limit=10", {cache:"no-store"});
+        if (!response.ok) throw new Error("Agent history পাওয়া যায়নি।");
+        const data = await response.json();
+        agentRunHistory.replaceChildren();
+        const heading = document.createElement("h3");
+        heading.textContent = "সাম্প্রতিক Agent কাজ";
+        heading.style.margin = "0 0 10px";
+        agentRunHistory.append(heading);
+        const runs = Array.isArray(data.runs) ? data.runs : [];
+        if (!runs.length) {
+          const empty = document.createElement("p");
+          empty.textContent = "এখনো কোনো Agent কাজ সংরক্ষিত নেই।";
+          empty.style.color = "var(--muted)";
+          agentRunHistory.append(empty);
+          return;
+        }
+        for (const run of runs) {
+          const card = document.createElement("article");
+          card.className = "result";
+          const task = document.createElement("strong");
+          task.textContent = run.task || "Agent task";
+          const meta = document.createElement("p");
+          const statusLabels = {
+            running:"চলমান", completed:"সম্পন্ন", partial:"আংশিক সম্পন্ন",
+            failed:"ব্যর্থ", cancelled:"বাতিল"
+          };
+          const updated = run.updated_at ? new Date(run.updated_at).toLocaleString() : "";
+          meta.textContent = (statusLabels[run.status] || run.status) + (updated ? " · " + updated : "");
+          meta.style.cssText = "font-size:12px;color:var(--muted);overflow-wrap:anywhere";
+          card.append(task, meta);
+          if (["partial", "failed", "cancelled"].includes(run.status)) {
+            const resume = document.createElement("button");
+            resume.type = "button";
+            resume.textContent = run.status === "partial" || run.status === "cancelled"
+              ? "↻ সংরক্ষিত জায়গা থেকে Resume"
+              : "↻ কাজটি আবার চালান";
+            resume.style.marginTop = "8px";
+            resume.addEventListener("click", () => {
+              pendingResumeRunId = run.id;
+              document.getElementById("agentTask").value = run.task || "";
+              agentTaskForm.requestSubmit();
+            });
+            card.append(resume);
+          }
+          agentRunHistory.append(card);
+        }
+      } catch (error) {
+        const message = document.createElement("p");
+        message.textContent = error.message;
+        message.style.color = "var(--muted)";
+        agentRunHistory.replaceChildren(message);
+      }
+    }
+    loadAgentRunHistory();
 
     agentCancelButton.addEventListener("click", async () => {
       if (!activeAgentRunId || agentCancelButton.disabled) return;
@@ -890,6 +953,7 @@
         agentCancelRequested = false;
         agentCancelButton.disabled = true;
         runButton.disabled = false;
+        loadAgentRunHistory();
       }
     });
 
