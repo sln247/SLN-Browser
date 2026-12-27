@@ -1,6 +1,7 @@
 """Evidence-validated structured extraction and source comparison."""
 from __future__ import annotations
 
+import unicodedata
 from typing import Any
 
 MAX_FIELDS = 12
@@ -12,6 +13,30 @@ MAX_QUOTE_CHARS = 500
 
 def _normalise(value: str) -> str:
     return " ".join(value.casefold().split())
+
+
+def _is_word_character(char: str) -> bool:
+    """Treat Unicode letters, numbers, marks and underscores as token characters."""
+    return char == "_" or unicodedata.category(char)[:1] in {"L", "N", "M"}
+
+
+def _contains_phrase(text: str, phrase: str) -> bool:
+    """Match a normalized phrase only when both ends align to token boundaries."""
+    haystack = _normalise(text)
+    needle = _normalise(phrase)
+    if not needle:
+        return False
+    start = 0
+    while True:
+        index = haystack.find(needle, start)
+        if index < 0:
+            return False
+        end = index + len(needle)
+        left_ok = index == 0 or not _is_word_character(haystack[index - 1])
+        right_ok = end == len(haystack) or not _is_word_character(haystack[end])
+        if left_ok and right_ok:
+            return True
+        start = index + 1
 
 
 def build_structured_comparison(
@@ -59,9 +84,9 @@ def build_structured_comparison(
             seen_sources.add(source_url)
             clean_value = value.strip()
             clean_quote = " ".join(quote.split())
-            if _normalise(clean_quote) not in _normalise(source_text):
+            if not _contains_phrase(source_text, clean_quote):
                 raise ValueError("Evidence quote does not match the opened page.")
-            if _normalise(clean_value) not in _normalise(clean_quote):
+            if not _contains_phrase(clean_quote, clean_value):
                 raise ValueError("Extracted value is not present in its evidence quote.")
             validated_values.append({
                 "source_url": source_url,
