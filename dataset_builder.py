@@ -8,7 +8,7 @@ from typing import Any
 MAX_DATASET_FIELDS = 12
 MAX_DATASET_ROWS = 4
 MAX_FIELD_NAME_CHARS = 80
-MAX_TOTAL_FIELD_NAME_CHARS = 400
+MAX_TOTAL_FIELD_NAME_CHARS = 250
 
 
 def normalize_dataset_fields(fields: list[str]) -> list[str]:
@@ -37,6 +37,8 @@ def normalize_dataset_fields(fields: list[str]) -> list[str]:
 def build_dataset_task(query: str, fields: list[str]) -> str:
     names = normalize_dataset_fields(fields)
     clean_query = " ".join(query.split())
+    if not 3 <= len(clean_query) <= 250:
+        raise ValueError("Dataset topic ৩ থেকে ২৫০ অক্ষরের মধ্যে হতে হবে।")
     task = (
         f"Build a source-backed dataset about: {clean_query}. "
         f"Collect at most {MAX_DATASET_ROWS} independent public sources and extract exactly these fields: "
@@ -53,6 +55,7 @@ def build_dataset_task(query: str, fields: list[str]) -> str:
 def build_dataset_result(
     agent_result: dict[str, Any],
     requested_fields: list[str],
+    query: str = "",
 ) -> dict[str, Any]:
     """Convert already evidence-validated structured comparison into one row per source."""
     fields = normalize_dataset_fields(requested_fields)
@@ -141,7 +144,7 @@ def build_dataset_result(
 
     return {
         "status": status,
-        "query": str(agent_result.get("task", ""))[:1000],
+        "query": query[:300],
         "fields": fields,
         "rows": rows,
         "row_count": len(rows),
