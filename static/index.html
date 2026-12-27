@@ -322,6 +322,11 @@
           <textarea id="datasetQuery" name="query" rows="2" maxlength="250" required placeholder="যেমন: বাংলাদেশের সরকারি বিশ্ববিদ্যালয়"></textarea>
           <label for="datasetFields">প্রতিটি row-তে কোন কোন তথ্য লাগবে? (প্রতি লাইনে একটি field)</label>
           <textarea id="datasetFields" name="fields" rows="4" maxlength="500" required placeholder="নাম&#10;ওয়েবসাইট&#10;অবস্থান"></textarea>
+          <label for="datasetEngine">Browser engine</label>
+          <select id="datasetEngine" name="browser_engine">
+            <option value="local">SLN Local HTTP · ফ্রি ও হালকা</option>
+            <option value="playwright_cdp" disabled>SLN Interactive · CDP connection নেই</option>
+          </select>
           <button type="submit">Evidence-সহ Dataset তৈরি</button>
         </form>
         <p id="datasetManagementStatus" class="workspace-status" role="status" aria-live="polite"></p>
@@ -668,17 +673,28 @@
 
     async function loadAgentBrowserCapabilities() {
       const option = agentEngine.querySelector('option[value="playwright_cdp"]');
+      const datasetOption = document.getElementById("datasetEngine")?.querySelector('option[value="playwright_cdp"]');
       try {
         const response = await fetch("/api/browser/capabilities");
         const data = await response.json();
         const interactive = (data.engines || []).find(item => item.id === "playwright_cdp");
         option.disabled = !interactive || !interactive.available;
+        if (datasetOption) {
+          datasetOption.disabled = !interactive || !interactive.available;
+          datasetOption.textContent = interactive && interactive.available
+            ? "SLN Interactive · CDP configured"
+            : "SLN Interactive · CDP connection not configured";
+        }
         option.textContent = interactive && interactive.available
           ? "SLN Interactive · CDP configured"
           : "SLN Interactive · CDP connection not configured";
       } catch {
         option.disabled = true;
         option.textContent = "SLN Interactive · unavailable";
+        if (datasetOption) {
+          datasetOption.disabled = true;
+          datasetOption.textContent = "SLN Interactive · unavailable";
+        }
       }
       updateAgentEngineHint();
     }
@@ -1448,7 +1464,8 @@
           method:"POST",
           body:JSON.stringify({
             query:datasetCreateForm.elements.query.value.trim(),
-            fields
+            fields,
+            browser_engine:datasetCreateForm.elements.browser_engine.value
           })
         });
         datasetCreateForm.reset();
