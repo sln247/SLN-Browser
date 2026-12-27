@@ -617,6 +617,7 @@ class BrowserFormRequest(BaseModel):
     session_id: str = Field(min_length=8, max_length=64)
     index: int = Field(ge=0, le=29)
     fields: dict[str, str] = Field(default_factory=dict)
+    confirmed: bool = False
 
 
 class AgentApprovalRequest(BaseModel):
@@ -781,8 +782,21 @@ def browser_click(payload: BrowserClickRequest) -> dict[str, Any]:
 
 
 @app.post("/api/browser/submit-form")
-def browser_submit_form(payload: BrowserFormRequest) -> dict[str, Any]:
-    return get_session(payload.session_id).submit_form(payload.index, payload.fields)
+def browser_submit_form(
+    payload: BrowserFormRequest,
+    request: Request,
+) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    if not payload.confirmed:
+        raise HTTPException(
+            409,
+            "Form জমা দেওয়ার আগে স্পষ্ট confirmation দিতে হবে।",
+        )
+    return get_session(payload.session_id).submit_form(
+        payload.index,
+        payload.fields,
+        confirmed=True,
+    )
 
 
 @app.delete("/api/browser/session/{session_id}")
