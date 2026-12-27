@@ -212,6 +212,7 @@ class AgentRouteTests(unittest.TestCase):
                 response = server.agent_approval(
                     run_id,
                     server.AgentApprovalRequest(request_id=request_id, decision="approve"),
+                _loopback_request(),
                 )
             self.assertEqual(response["status"], "approved")
             self.assertTrue(approval_event.is_set())
@@ -243,6 +244,7 @@ class AgentRouteTests(unittest.TestCase):
                     server.agent_approval(
                         run_id,
                         server.AgentApprovalRequest(request_id=request_id, decision="approve"),
+                    _loopback_request(),
                     )
             self.assertEqual(caught.exception.status_code, 409)
             self.assertFalse(approval_event.is_set())
@@ -269,6 +271,7 @@ class AgentRouteTests(unittest.TestCase):
                 response = server.agent_approval(
                     run_id,
                     server.AgentApprovalRequest(request_id=request_id, decision="reject"),
+                _loopback_request(),
                 )
             self.assertEqual(response["status"], "rejected")
             self.assertTrue(approval_event.is_set())
@@ -331,6 +334,7 @@ class AgentRouteTests(unittest.TestCase):
                     server.agent_approval(
                         run_id,
                         server.AgentApprovalRequest(request_id="e" * 32, decision="approve"),
+                    _loopback_request(),
                     )
             self.assertEqual(caught.exception.status_code, 409)
             self.assertFalse(approval_event.is_set())
