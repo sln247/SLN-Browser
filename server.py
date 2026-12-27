@@ -100,6 +100,7 @@ class MonitorStatusRequest(BaseModel):
 class DatasetCreateRequest(BaseModel):
     query: str = Field(min_length=3, max_length=250)
     fields: list[str] = Field(min_length=1, max_length=12)
+    browser_engine: Literal["local", "playwright_cdp"] = "local"
 
 
 @app.get("/")
@@ -574,8 +575,8 @@ def create_dataset(
         raise HTTPException(429, str(exc)) from exc
     agent_run_id: str | None = None
     try:
-        agent_payload = AgentPlanRequest(task=task, browser_engine="local")
-        agent_run_id = create_run(task, "local")
+        agent_payload = AgentPlanRequest(task=task, browser_engine=payload.browser_engine)
+        agent_run_id = create_run(task, payload.browser_engine)
         if not dataset_store.attach_agent_run(job["id"], agent_run_id):
             raise RuntimeError("Dataset job could not be attached to its Agent run.")
         cancel_event = threading.Event()
