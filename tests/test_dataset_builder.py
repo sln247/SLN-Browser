@@ -90,6 +90,30 @@ class DatasetBuilderTests(unittest.TestCase):
         self.assertEqual(dataset["rows"], [])
         self.assertEqual(dataset["row_count"], 0)
 
+    def test_csv_neutralizes_spreadsheet_formula_injection(self):
+        dataset = build_dataset_result(
+            {
+                "findings": [{
+                    "title": "=HYPERLINK(1)",
+                    "url": "https://example.com",
+                    "source": "Example",
+                }],
+                "structured_comparison": [{
+                    "name": "Name",
+                    "values": [{
+                        "source_url": "https://example.com",
+                        "value": "=CMD()",
+                        "evidence": "=CMD()",
+                    }],
+                }],
+            },
+            ["Name"],
+            "Test",
+        )
+        csv_text = dataset_to_csv(dataset)
+        self.assertIn("'=HYPERLINK(1)", csv_text)
+        self.assertIn("'=CMD()", csv_text)
+
     def test_csv_contains_source_and_evidence_columns_with_quoted_values(self):
         dataset = build_dataset_result(
             {
