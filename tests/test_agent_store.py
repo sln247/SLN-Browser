@@ -59,7 +59,7 @@ class AgentStoreTests(unittest.TestCase):
         self.assertEqual(record["result"]["pending_confirmation"], pending)
 
     def test_findings_checkpoint_survives_later_step_only_updates(self):
-        run_id = agent_store.create_run("Research a topic")
+        run_id = agent_store.create_run("Research a topic", "playwright_cdp")
         findings = [{
             "title": "Example",
             "url": "https://example.com",
@@ -79,6 +79,7 @@ class AgentStoreTests(unittest.TestCase):
         record = agent_store.read_run(run_id)
         self.assertEqual(record["status"], "running")
         self.assertEqual(record["result"]["findings"], findings)
+        self.assertEqual(record["result"]["browser_engine"], "playwright_cdp")
         self.assertEqual(record["result"]["steps"][0]["action"], "synthesis")
 
     def test_startup_recovery_marks_runs_partial_or_failed_and_discards_stale_approval(self):
