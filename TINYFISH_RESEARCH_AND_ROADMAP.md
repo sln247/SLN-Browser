@@ -1,7 +1,7 @@
 # TinyFish Research and SLN Browser Engineering Roadmap
 
 **Audit date:** 2026-12-27  
-**Repository baseline:** `main` at `9e5fa3d75dc9b011ae968c2e66ade3eb533b144db927f78218a96481ea92c33d`
+**Repository baseline:** `main` at `9159b6cb367f3dff2025e65d5a333cfc9c2ed9d61dc3ab3be134726fb5bfdbd3`
 
 This document separates publicly documented TinyFish behavior, open-source reference code, and SLN's independently implemented capabilities. It is not a claim that SLN has already reached feature parity.
 
@@ -96,7 +96,7 @@ The SLN Local HTTP browser does **not** render a graphical page, execute page Ja
 
 The current default dependency set is intentionally small: FastAPI, Uvicorn, Requests, BeautifulSoup and pypdf. The optional OpenAI Agents package is separated into `requirements-agent.txt`.
 
-The latest main commit's GitHub Actions test workflow completed successfully (run #174): 113 unit tests passed on Python 3.11, 3.12, 3.13 and 3.14. This verifies CI tests only; it does not verify a live provider call, Android/Termux runtime, or real browser interaction.
+The PR #48 CI workflow completed successfully: 178 unit tests passed on each of Python 3.11, 3.12, 3.13 and 3.14, and the dedicated headless Chromium/CDP browser-smoke job passed. This verifies CI tests only; it does not verify live public-provider reliability or Android/Termux ADB integration.
 
 ## 5. Target SLN architecture
 
@@ -146,12 +146,14 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 - Added resume from saved findings for cancelled/partial/failed runs via `POST /api/agent/history/{run_id}/resume`; previously collected source URLs are skipped and the Agent workspace exposes a Resume control for cancelled/partial runs.
 - Findings are now checkpointed into SQLite after each successful page read. On server startup, stale `running` records are recovered as `partial` when evidence exists or `failed` when none exists; expired approval requests are discarded. The Agent workspace lists recent runs so a recovered task can be resumed after a page/server restart. This remains a findings-level checkpoint, not a full browser DOM/session snapshot.
 - Added a human-approval gate for public form submission: the server requires explicit submit intent in the user's task, then pauses and persists the exact page/action URL, method and submit label while waiting for a run-bound, localhost-only Approve/Reject action. Approval is revalidated immediately before submit; cancellation, timeout, rejection, server restart or missing approval cannot submit. Login/password/OTP/payment/purchase/transfer/high-risk forms are blocked.
-- Still needed: user-visible per-action confirmations and full browser/session-level checkpoints.
+- Mutating actions are gated: direct Interactive browser controls request confirmation for risky clicks/typing, and Agent form submission requires an explicit request plus a separate run-bound localhost Approve/Reject decision. The legacy Local HTTP form endpoint also requires a localhost request with `confirmed: true` and blocks sensitive/high-risk forms.
+- Durable findings checkpoints and restart recovery are implemented. Full DOM/browser-session restoration across process restarts is intentionally not used: expired sessions and stale approvals are discarded, then Resume reopens sources and reuses safe saved evidence.
 - Verify source-backed extraction and comparisons with deterministic fixtures.
 
 ### Phase 4 — TinyFish-like workflows
-- Implement research reports, monitoring schedules and structured dataset jobs using SLN-owned search/fetch/browser tools.
-- Add exports, history, source provenance and per-task resource limits.
+- Research reports, structured extraction/comparison, CSV export and source provenance are implemented in the existing Agent workspaces.
+- Added durable read-only scheduled web monitoring using SLN's public search adapters, SQLite snapshots, atomic job leases, change detection, pause/resume/delete controls and a mobile UI. It checks public search-result changes rather than authenticated page DOM changes; it is not a full TinyMonitor clone.
+- Still needed: a dedicated schema-driven Dataset Builder with durable jobs, validated per-row evidence and export history.
 
 ### Phase 5 — security and release
 - Harden DNS rebinding/SSRF protections and redirect handling.
