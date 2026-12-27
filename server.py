@@ -569,6 +569,7 @@ def create_dataset(
         raise HTTPException(422, str(exc)) from exc
 
     job = dataset_store.create_dataset_job(payload.query.strip(), fields)
+    agent_run_id: str | None = None
     try:
         agent_payload = AgentPlanRequest(task=task, browser_engine="local")
         agent_run_id = create_run(task, "local")
@@ -590,6 +591,17 @@ def create_dataset(
             fields,
         )
     except Exception as exc:
+        if agent_run_id:
+            finish_run(
+                agent_run_id,
+                "failed",
+                {"status": "failed", "findings": [], "steps": [], "error": type(exc).__name__},
+            )
+            with _AGENT_CANCEL_LOCK:
+                _AGENT_CANCEL_EVENTS.pop(agent_run_id, None)
+                _AGENT_APPROVAL_EVENTS.pop(agent_run_id, None)
+                _AGENT_APPROVAL_DECISIONS.pop(agent_run_id, None)
+                _AGENT_REJECTED_APPROVALS.discard(agent_run_id)
         dataset_store.finish_dataset_job(
             job["id"],
             "failed",
@@ -597,7 +609,7 @@ def create_dataset(
              "note": "Dataset job শুরু করা যায়নি।", "error": type(exc).__name__},
         )
         raise HTTPException(500, "Dataset job শুরু করা যায়নি।") from exc
-    return {"dataset_id": job["id"], "agent_run_id": agent_run_id, "status": "running"}
+    return {"dataset_id": job["id"], "agent_run_id": agent_run_id or "", "status": "running"}
 
 
 @app.get("/api/datasets")
@@ -648,8 +660,8 @@ def export_dataset(dataset_id: str, request: Request) -> Response:
     job = dataset_store.read_dataset_job(dataset_id)
     if job is None:
         raise HTTPException(404, "এই Dataset job পাওয়া যায়নি।")
-    if job["status"] not in {"completed", "partial"}:
-        raise HTTPException(409, "Dataset সম্পন্ন না হওয়া পর্যন্ত CSV export করা যাবে না।")
+    if job["status"] not in {"completed", "partial", "cancelled"} or not job["row_count"]:
+        raise HTTPException(409, "Dataset-এ export করার মতো সম্পন্ন row নেই।")
     csv_content = dataset_to_csv(job["result"])
     return Response(
         content=csv_content,
