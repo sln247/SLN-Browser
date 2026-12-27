@@ -15,6 +15,7 @@ _DB_PATH = Path(os.environ.get("SLN_AGENT_DB", "sln_agent.sqlite3"))
 _LOCK = threading.RLock()
 _MAX_RESULT_BYTES = 220_000
 _MAX_RETAINED_JOBS = 100
+_MAX_ACTIVE_JOBS = 2
 
 
 @contextmanager
@@ -82,6 +83,11 @@ def create_dataset_job(query: str, fields: list[str]) -> dict[str, Any]:
     encoded_fields = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
     with _LOCK, _connect() as db:
         db.execute("BEGIN IMMEDIATE")
+        active_count = db.execute(
+            "SELECT COUNT(*) FROM dataset_jobs WHERE status IN ('queued', 'running')"
+        ).fetchone()[0]
+        if active_count >= _MAX_ACTIVE_JOBS:
+            raise ValueError("একসঙ্গে সর্বোচ্চ ২টি Dataset job চালানো যাবে।")
         db.execute(
             """
             INSERT INTO dataset_jobs(
