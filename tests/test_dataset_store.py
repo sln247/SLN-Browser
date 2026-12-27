@@ -49,6 +49,12 @@ class DatasetStoreTests(unittest.TestCase):
         self.assertTrue(dataset_store.delete_dataset_job(job["id"]))
         self.assertIsNone(dataset_store.read_dataset_job(job["id"]))
 
+    def test_active_dataset_job_capacity_is_bounded(self):
+        dataset_store.create_dataset_job("First dataset", ["Name"])
+        dataset_store.create_dataset_job("Second dataset", ["Name"])
+        with self.assertRaises(ValueError):
+            dataset_store.create_dataset_job("Third dataset", ["Name"])
+
     def test_active_jobs_are_available_for_restart_reconciliation(self):
         queued = dataset_store.create_dataset_job("One query", ["Name"])
         running = dataset_store.create_dataset_job("Second query", ["Name"])
