@@ -30,7 +30,7 @@ def normalize_dataset_fields(fields: list[str]) -> list[str]:
         clean.append(name)
         total_chars += len(name)
     if total_chars > MAX_TOTAL_FIELD_NAME_CHARS:
-        raise ValueError("সব field-এর নাম মিলিয়ে সর্বোচ্চ ৪০০ অক্ষর হতে পারবে।")
+        raise ValueError("সব field-এর নাম মিলিয়ে সর্বোচ্চ ২৫০ অক্ষর হতে পারবে।")
     return clean
 
 
@@ -60,6 +60,8 @@ def build_dataset_result(
     """Convert already evidence-validated structured comparison into one row per source."""
     fields = normalize_dataset_fields(requested_fields)
     raw_findings = agent_result.get("findings", [])
+    if not isinstance(raw_findings, list):
+        raw_findings = []
     findings = [
         item for item in raw_findings
         if isinstance(item, dict)
@@ -97,7 +99,8 @@ def build_dataset_result(
                 extracted = value.get("value")
                 evidence = value.get("evidence")
                 if (
-                    url not in source_by_url
+                    not isinstance(url, str)
+                    or url not in source_by_url
                     or not isinstance(extracted, str)
                     or not extracted.strip()
                     or not isinstance(evidence, str)
