@@ -480,12 +480,12 @@ def agent_page_is_relevant(query: str, title: str, text: str) -> bool:
 
 FORM_SUBMISSION_INTENT_RE = re.compile(
     r"(?:"
-    r"\\b(?:submit|send|post)\\s+(?:(?:the|this|that|a|an)\\s+)?(?:form|application|message|request)\\b"
-    r"|\\bsubmit\\b.{0,40}\\bform\\b"
-    r"|\\bform\\b.{0,24}\\bsubmit\\b"
+    r"\b(?:submit|send|post)\s+(?:(?:the|this|that|a|an)\s+)?(?:form|application|message|request)\b"
+    r"|\bsubmit\b.{0,40}\bform\b"
+    r"|\bform\b.{0,24}\bsubmit\b"
     r"|(?:ফর্ম|ফরম).{0,30}(?:জমা|সাবমিট|পাঠাও|পাঠিয়ে|প্রেরণ)"
     r"|(?:জমা|সাবমিট).{0,20}(?:ফর্ম|ফরম)"
-    r"|(?:জমা\\s*(?:দাও|দিন|করো|করুন)|সাবমিট\\s*(?:করো|করুন|দাও|দিন)|পাঠিয়ে\\s*দাও|পাঠিয়ে\\s*দিন|বার্তা\\s*পাঠাও|প্রেরণ\\s*করো)"
+    r"|(?:জমা\s*(?:দাও|দিন|করো|করুন)|সাবমিট\s*(?:করো|করুন|দাও|দিন)|পাঠিয়ে\s*দাও|পাঠিয়ে\s*দিন|বার্তা\s*পাঠাও|প্রেরণ\s*করো)"
     r")",
     re.IGNORECASE,
 )
