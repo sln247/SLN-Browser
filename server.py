@@ -1126,7 +1126,11 @@ def _agent_run_execute_inner(
             fill_fn=fill_agent_field if payload.browser_engine == "playwright_cdp" else None,
             form_submit_fn=(
                 request_agent_form_submit
-                if payload.browser_engine == "playwright_cdp" and approval_enabled
+                if (
+                    payload.browser_engine == "playwright_cdp"
+                    and approval_enabled
+                    and user_explicitly_requested_form_submission(task)
+                )
                 else None
             ),
             cancel_check=check_cancelled,
