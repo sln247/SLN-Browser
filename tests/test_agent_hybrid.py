@@ -113,6 +113,7 @@ class HybridPlannerTests(unittest.TestCase):
         }
         browser_session = Mock()
         browser_session.click.return_value = second_page
+        checkpoint_snapshots = []
         with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
             with patch.object(agent_hybrid.requests, "post", side_effect=[
                 api_response([open_call]), api_response([click_call]), api_response([final])
@@ -121,11 +122,15 @@ class HybridPlannerTests(unittest.TestCase):
                     result = agent_hybrid.run_hybrid_agent(
                         "example সাইটের বিস্তারিত দেখো", lambda q, n: [],
                         Mock(return_value=first_page),
+                        checkpoint_callback=lambda steps, findings: checkpoint_snapshots.append((steps, findings)),
                     )
         browser_session.click.assert_called_once_with(1)
         self.assertEqual(result["limits"]["pages_opened"], 2)
         self.assertEqual(result["findings"][1]["url"], "https://example.com/details")
         self.assertEqual(result["steps"][-1]["action"], "ai_click_link")
+        self.assertEqual(len(checkpoint_snapshots), 2)
+        self.assertEqual(len(checkpoint_snapshots[-1][1]), 2)
+        self.assertEqual(checkpoint_snapshots[-1][1][-1]["url"], "https://example.com/details")
 
     def test_model_follows_link_through_selected_browser_backend(self):
         session_id = "c" * 32
