@@ -1134,6 +1134,22 @@ def _agent_run_execute_inner(
 
     check_cancelled()
 
+    def sync_hybrid_progress(hybrid_steps: list[dict[str, str]]) -> None:
+        steps[:] = hybrid_steps
+        if progress_callback is not None:
+            progress_callback(list(steps))
+
+    def sync_hybrid_checkpoint(
+        hybrid_steps: list[dict[str, str]],
+        hybrid_findings: list[dict[str, str]],
+    ) -> None:
+        steps[:] = hybrid_steps
+        findings[:] = [
+            dict(item) for item in hybrid_findings if isinstance(item, dict)
+        ]
+        if checkpoint_callback is not None:
+            checkpoint_callback(list(steps), list(findings))
+
     # Optional model-directed planning; deterministic workflow remains fallback.
     from agent_hybrid import run_hybrid_agent, hybrid_ai_enabled
     if hybrid_ai_enabled() and not findings:
@@ -1160,8 +1176,8 @@ def _agent_run_execute_inner(
                 else None
             ),
             cancel_check=check_cancelled,
-            progress_callback=progress_callback,
-            checkpoint_callback=checkpoint_callback,
+            progress_callback=sync_hybrid_progress,
+            checkpoint_callback=sync_hybrid_checkpoint,
         )
         check_cancelled()
         if hybrid_result is None and payload.browser_engine == "playwright_cdp":
