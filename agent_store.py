@@ -164,6 +164,7 @@ def recover_interrupted_runs() -> dict[str, int]:
                 result = {}
             findings = result.get("findings")
             has_findings = isinstance(findings, list) and bool(findings)
+            result["findings"] = findings if isinstance(findings, list) else []
             status = "partial" if has_findings else "failed"
             steps = result.get("steps")
             if not isinstance(steps, list):
