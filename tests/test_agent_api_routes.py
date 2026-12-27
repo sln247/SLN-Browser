@@ -149,7 +149,7 @@ class AgentRouteTests(unittest.TestCase):
         previous = {
             "task": "https://example.com",
             "status": "cancelled",
-            "result": {"browser_engine": "local", "findings": [finding]},
+            "result": {"browser_engine": "playwright_cdp", "findings": [finding]},
         }
         request = SimpleNamespace(
             client=SimpleNamespace(host="127.0.0.1"),
@@ -166,8 +166,9 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(background.tasks[0].func, server._execute_agent_background)
         self.assertEqual(background.tasks[0].args[0:2], (
             new_id,
-            server.AgentPlanRequest(task=previous["task"], browser_engine="local"),
+            server.AgentPlanRequest(task=previous["task"], browser_engine="playwright_cdp"),
         ))
+        create.assert_called_once_with(previous["task"], "playwright_cdp")
         self.assertIsInstance(background.tasks[0].args[2], threading.Event)
         self.assertEqual(background.tasks[0].args[3], [finding])
         with server._AGENT_CANCEL_LOCK:
