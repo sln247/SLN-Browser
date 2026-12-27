@@ -101,6 +101,16 @@ class BrowserFormResponseTests(unittest.TestCase):
         session.http.post.assert_not_called()
 
     @patch("browser_engine.validate_public_url", side_effect=lambda url: url)
+    def test_caller_supplied_sensitive_field_name_is_blocked(self, _validate):
+        session = self._make_session("application/json", b'{"ok":true}')
+
+        with self.assertRaises(HTTPException) as caught:
+            session.submit_form(0, {"password": "not-logged"}, confirmed=True)
+
+        self.assertEqual(caught.exception.status_code, 403)
+        session.http.post.assert_not_called()
+
+    @patch("browser_engine.validate_public_url", side_effect=lambda url: url)
     def test_high_risk_transfer_form_is_blocked(self, _validate):
         session = self._make_session("application/json", b'{"ok":true}')
         session.soup = BeautifulSoup(
