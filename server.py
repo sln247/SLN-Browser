@@ -1414,8 +1414,6 @@ def _agent_run_execute_inner(
                     "document_type": page.get("document_type", "html"),
                 })
                 steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
-                        if checkpoint_callback is not None:
-                            checkpoint_callback(list(steps), list(findings))
                 if checkpoint_callback is not None:
                     checkpoint_callback(list(steps), list(findings))
                 if len(findings) >= target_pages:
@@ -1490,6 +1488,8 @@ def _agent_run_execute_inner(
                             "document_type": page.get("document_type", "html"),
                         })
                         steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
+                        if checkpoint_callback is not None:
+                            checkpoint_callback(list(steps), list(findings))
             except HTTPException as exc:
                 steps.append({"action": "search_retry", "status": "failed", "detail": str(exc.detail)})
 
