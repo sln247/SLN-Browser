@@ -57,6 +57,54 @@ class StructuredComparisonTests(unittest.TestCase):
                 "evidence": "Product price is 120 taka.",
             }]}]}, self.evidence)
 
+    def test_rejects_quote_that_matches_only_inside_a_larger_number(self):
+        evidence = {"https://example.com/a": "Product price is 1200 taka."}
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            build_structured_comparison({"fields": [{
+                "name": "Price",
+                "values": [{
+                    "source_url": "https://example.com/a",
+                    "value": "120",
+                    "evidence": "Product price is 120",
+                }],
+            }]}, evidence)
+
+    def test_rejects_value_that_matches_only_inside_a_larger_number(self):
+        with self.assertRaisesRegex(ValueError, "not present"):
+            build_structured_comparison({"fields": [{
+                "name": "Price",
+                "values": [{
+                    "source_url": "https://example.com/a",
+                    "value": "20 taka",
+                    "evidence": "Product price is 120 taka.",
+                }],
+            }]}, self.evidence)
+
+    def test_rejects_word_prefix_inside_a_longer_unicode_token(self):
+        evidence = {"https://example.com/a": "ব্র্যান্ডটি AlphaPro"}
+        with self.assertRaisesRegex(ValueError, "not present"):
+            build_structured_comparison({"fields": [{
+                "name": "Brand",
+                "values": [{
+                    "source_url": "https://example.com/a",
+                    "value": "Alpha",
+                    "evidence": "ব্র্যান্ডটি AlphaPro",
+                }],
+            }]}, evidence)
+
+    def test_accepts_exact_bengali_value_with_punctuation(self):
+        evidence = {"https://example.com/a": "পণ্যের দাম ১২০ টাকা।"}
+        result = build_structured_comparison({"fields": [{
+            "name": "দাম",
+            "values": [{
+                "source_url": "https://example.com/a",
+                "value": "১২০ টাকা",
+                "evidence": "পণ্যের দাম ১২০ টাকা।",
+            }],
+        }]}, evidence)
+        self.assertEqual(result[0]["status"], "consistent")
+        self.assertEqual(result[0]["values"][0]["value"], "১২০ টাকা")
+
     def test_enforces_field_and_source_limits(self):
         with self.assertRaisesRegex(ValueError, "1 and 12"):
             build_structured_comparison({"fields": []}, self.evidence)
