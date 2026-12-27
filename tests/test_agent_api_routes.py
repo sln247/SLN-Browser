@@ -1,7 +1,15 @@
 """Route registration regression tests for the Agent API."""
 import unittest
+from types import SimpleNamespace
 
 import server
+
+
+def _loopback_request():
+    return SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={},
+    )
 
 
 class AgentRouteTests(unittest.TestCase):
@@ -265,6 +273,39 @@ class AgentRouteTests(unittest.TestCase):
             self.assertEqual(response["status"], "rejected")
             self.assertTrue(approval_event.is_set())
             self.assertFalse(server._AGENT_APPROVAL_DECISIONS[run_id])
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
+    def test_agent_approval_rejects_non_loopback_clients(self):
+        import threading
+        from fastapi import HTTPException
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        run_id, request_id = "9" * 32, "8" * 32
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS[run_id] = threading.Event()
+            server._AGENT_APPROVAL_EVENTS[run_id] = threading.Event()
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": request_id}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        remote = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.9"),
+            headers={},
+        )
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                with self.assertRaises(HTTPException) as caught:
+                    server.agent_approval(
+                        run_id,
+                        server.AgentApprovalRequest(request_id=request_id, decision="approve"),
+                        remote,
+                    )
+            self.assertEqual(caught.exception.status_code, 403)
+            self.assertFalse(server._AGENT_APPROVAL_EVENTS[run_id].is_set())
         finally:
             with server._AGENT_CANCEL_LOCK:
                 server._AGENT_CANCEL_EVENTS.pop(run_id, None)
