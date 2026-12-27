@@ -157,6 +157,14 @@ def build_dataset_result(
     }
 
 
+def _safe_csv_cell(value: Any) -> str:
+    """Neutralize spreadsheet formula prefixes in untrusted web-derived values."""
+    text = str(value)
+    if text.lstrip().startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + text
+    return text
+
+
 def dataset_to_csv(dataset: dict[str, Any]) -> str:
     fields = normalize_dataset_fields(dataset.get("fields", []))
     output = io.StringIO(newline="")
@@ -167,16 +175,16 @@ def dataset_to_csv(dataset: dict[str, Any]) -> str:
     writer.writerow(header)
     for row in dataset.get("rows", [])[:MAX_DATASET_ROWS]:
         values: list[str] = [
-            str(row.get("source_title", "")),
-            str(row.get("source_url", "")),
-            str(row.get("source", "")),
+            _safe_csv_cell(row.get("source_title", "")),
+            _safe_csv_cell(row.get("source_url", "")),
+            _safe_csv_cell(row.get("source", "")),
         ]
         row_fields = row.get("fields", {})
         for name in fields:
             cell = row_fields.get(name, {}) if isinstance(row_fields, dict) else {}
             values.extend([
-                str(cell.get("value", "")) if isinstance(cell, dict) else "",
-                str(cell.get("evidence", "")) if isinstance(cell, dict) else "",
+                _safe_csv_cell(cell.get("value", "")) if isinstance(cell, dict) else "",
+                _safe_csv_cell(cell.get("evidence", "")) if isinstance(cell, dict) else "",
             ])
         writer.writerow(values)
     return "\ufeff" + output.getvalue()
