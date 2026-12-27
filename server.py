@@ -568,7 +568,10 @@ def create_dataset(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    job = dataset_store.create_dataset_job(payload.query.strip(), fields)
+    try:
+        job = dataset_store.create_dataset_job(payload.query.strip(), fields)
+    except ValueError as exc:
+        raise HTTPException(429, str(exc)) from exc
     agent_run_id: str | None = None
     try:
         agent_payload = AgentPlanRequest(task=task, browser_engine="local")
