@@ -73,6 +73,17 @@ class DatasetApiTests(unittest.TestCase):
             server.list_datasets(remote)
         self.assertEqual(caught.exception.status_code, 403)
 
+    def test_dataset_job_capacity_returns_rate_limit(self):
+        dataset_store.create_dataset_job("First dataset", ["Name"])
+        dataset_store.create_dataset_job("Second dataset", ["Name"])
+        with self.assertRaises(HTTPException) as caught:
+            server.create_dataset(
+                server.DatasetCreateRequest(query="Third public dataset", fields=["Name"]),
+                loopback_request(),
+                BackgroundTasks(),
+            )
+        self.assertEqual(caught.exception.status_code, 429)
+
     def test_dataset_request_rejects_empty_or_too_many_fields(self):
         with self.assertRaises(ValidationError):
             server.DatasetCreateRequest(query="Public data", fields=[])
