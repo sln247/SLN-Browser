@@ -754,6 +754,12 @@ def browser_interactive_close_session(session_id: str, request: Request) -> dict
     return {"closed": True, "session_id": session_id}
 
 
+@app.on_event("startup")
+def recover_interrupted_agent_runs() -> None:
+    """Make runs interrupted by a previous process restart resumable."""
+    recover_interrupted_runs()
+
+
 @app.on_event("shutdown")
 def shutdown_browser_backends() -> None:
     try:
@@ -912,13 +918,30 @@ def _agent_run_execute(
             except Exception:
                 pass
 
+        def checkpoint_callback(
+            steps: list[dict[str, str]],
+            findings: list[dict[str, str]],
+        ) -> None:
+            if not run_id:
+                return
+            with _AGENT_CANCEL_LOCK:
+                pending = _AGENT_PENDING_ACTIONS.get(run_id)
+                pending_snapshot = dict(pending) if pending else None
+            try:
+                update_run_progress(run_id, steps, pending_snapshot, findings)
+            except Exception:
+                # Search/read work continues if the optional history store is temporarily unavailable.
+                pass
+
         progress_hook = progress_callback if run_id else None
+        checkpoint_hook = checkpoint_callback if run_id else None
         with _AGENT_CANCEL_LOCK:
             approval_enabled = bool(run_id and run_id in _AGENT_APPROVAL_EVENTS)
         try:
             return _agent_run_execute_inner(
                 payload, agent_sessions, browser_backend, progress_hook,
                 cancel_event, resume_findings, approval_enabled, run_id,
+                checkpoint_hook,
             )
         except AgentRunCancelled as exc:
             cancelled_steps = exc.steps + [{
@@ -954,6 +977,7 @@ def _agent_run_execute_inner(
     resume_findings: list[dict[str, str]] | None = None,
     approval_enabled: bool = False,
     run_id: str | None = None,
+    checkpoint_callback: Any = None,
 ) -> dict[str, Any]:
     """Run a bounded task; any form submission pauses for explicit user approval."""
     task = payload.task.strip()
@@ -1101,6 +1125,8 @@ def _agent_run_execute_inner(
             "action": "resume_checkpoint", "status": "completed",
             "detail": f"আগের run থেকে {len(findings)}টি সম্পন্ন উৎস পুনরুদ্ধার করা হয়েছে",
         })
+        if checkpoint_callback is not None:
+            checkpoint_callback(list(steps), list(findings))
 
     def check_cancelled() -> None:
         if cancel_event is not None and cancel_event.is_set():
@@ -1135,6 +1161,7 @@ def _agent_run_execute_inner(
             ),
             cancel_check=check_cancelled,
             progress_callback=progress_callback,
+            checkpoint_callback=checkpoint_callback,
         )
         check_cancelled()
         if hybrid_result is None and payload.browser_engine == "playwright_cdp":
@@ -1387,6 +1414,10 @@ def _agent_run_execute_inner(
                     "document_type": page.get("document_type", "html"),
                 })
                 steps.append({"action": "extract", "status": "completed", "detail": f'পড়া হয়েছে: {result["title"]}'})
+                        if checkpoint_callback is not None:
+                            checkpoint_callback(list(steps), list(findings))
+                if checkpoint_callback is not None:
+                    checkpoint_callback(list(steps), list(findings))
                 if len(findings) >= target_pages:
                     break
         if len(findings) >= target_pages:
@@ -1507,7 +1538,7 @@ def _agent_run_execute_inner(
 
 
 # Persistent Agent run history (SQLite; standard library only).
-from agent_store import create_run, finish_run, list_runs, read_run, update_run_progress
+from agent_store import create_run, finish_run, list_runs, read_run, recover_interrupted_runs, update_run_progress
 
 
 def _execute_agent_background(
