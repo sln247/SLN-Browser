@@ -314,8 +314,22 @@
     </section>
     <section id="datasetPage" class="page-view">
       <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Dataset Builder</h2></div>
-      <div class="coming"><strong>উৎস থেকে Dataset</strong><p>বিষয় বা URL দিন। সংগৃহীত উৎসগুলোকে টেবিলে সাজিয়ে CSV ডাউনলোড করুন।</p></div>
-      <form class="workspace-form" data-workspace="dataset"><textarea name="task" rows="3" maxlength="1000" required placeholder="যেমন: বাংলাদেশের ১০টি সরকারি বিশ্ববিদ্যালয়ের নাম, ওয়েবসাইট ও অবস্থান সংগ্রহ করো"></textarea><button type="submit">Dataset তৈরি</button></form>
+      <section class="result">
+        <h3>Schema-driven Dataset</h3>
+        <p>বিষয় ও প্রয়োজনীয় field দিন। SLN সর্বোচ্চ ৪টি public source খুলে প্রতিটি value-এর সঙ্গে source URL এবং হুবহু evidence quote সংরক্ষণ করবে। প্রমাণ না পেলে ঘর খালি থাকবে।</p>
+        <form id="datasetCreateForm" class="workspace-form">
+          <label for="datasetQuery">কী তথ্য সংগ্রহ করবেন?</label>
+          <textarea id="datasetQuery" name="query" rows="2" maxlength="250" required placeholder="যেমন: বাংলাদেশের সরকারি বিশ্ববিদ্যালয়"></textarea>
+          <label for="datasetFields">প্রতিটি row-তে কোন কোন তথ্য লাগবে? (প্রতি লাইনে একটি field)</label>
+          <textarea id="datasetFields" name="fields" rows="4" maxlength="500" required placeholder="নাম&#10;ওয়েবসাইট&#10;অবস্থান"></textarea>
+          <button type="submit">Evidence-সহ Dataset তৈরি</button>
+        </form>
+        <p id="datasetManagementStatus" class="workspace-status" role="status" aria-live="polite"></p>
+        <div id="datasetJobList" class="workspace-output"></div>
+        <div id="datasetDetail" class="workspace-output"></div>
+      </section>
+      <div class="coming"><strong>দ্রুত Source Export</strong><p>যদি শুধু Agent-এর সংগৃহীত উৎসগুলো CSV হিসেবে চান, নিচের দ্রুত অপশনটি ব্যবহার করুন।</p></div>
+      <form class="workspace-form" data-workspace="dataset"><textarea name="task" rows="3" maxlength="1000" required placeholder="যেমন: বাংলাদেশের ৪টি সরকারি বিশ্ববিদ্যালয়ের ওয়েবসাইট ও পরিচিতি সংগ্রহ করো"></textarea><button type="submit">Source CSV তৈরি</button></form>
       <div class="workspace-status" role="status" aria-live="polite"></div><div class="workspace-output"></div>
     </section>
     <div class="drawer-backdrop" id="drawerBackdrop">
@@ -630,6 +644,7 @@
       document.querySelectorAll(".side-nav [data-page]").forEach(el => el.classList.toggle("active", el.dataset.page === name));
       document.getElementById("drawerBackdrop").classList.remove("open");
       if (name === "monitor") loadMonitorList();
+      if (name === "dataset") loadDatasetList();
       window.scrollTo({top:0,behavior:"smooth"});
     }
     const agentTaskForm = document.getElementById("agentTaskForm");
@@ -1030,7 +1045,7 @@
       });
       container.append(section);
     }
-    document.querySelectorAll(".workspace-form:not(#monitorCreateForm)").forEach(workspaceForm => {
+    document.querySelectorAll(".workspace-form:not(#monitorCreateForm):not(#datasetCreateForm)").forEach(workspaceForm => {
       workspaceForm.addEventListener("submit", async event => {
         event.preventDefault();
         const mode = workspaceForm.dataset.workspace;
@@ -1237,6 +1252,197 @@
         await loadMonitorList();
       } catch (error) {
         monitorManagementStatus.textContent = error.message;
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    const datasetCreateForm = document.getElementById("datasetCreateForm");
+    const datasetManagementStatus = document.getElementById("datasetManagementStatus");
+    const datasetJobList = document.getElementById("datasetJobList");
+    const datasetDetail = document.getElementById("datasetDetail");
+
+    async function datasetApi(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: {"Content-Type":"application/json", ...(options.headers || {})},
+        cache:"no-store"
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Dataset request ব্যর্থ হয়েছে।");
+      return data;
+    }
+
+    function datasetStatusLabel(status) {
+      return ({
+        queued:"অপেক্ষমাণ", running:"চলমান", completed:"সম্পন্ন",
+        partial:"আংশিক সম্পন্ন", failed:"ব্যর্থ", cancelled:"বাতিল"
+      })[status] || status;
+    }
+
+    function renderDatasetDetail(job) {
+      datasetDetail.replaceChildren();
+      const result = job.result || {};
+      const panel = workspaceNode("section", undefined, "result");
+      panel.append(workspaceNode("strong", "Dataset ফলাফল · " + datasetStatusLabel(job.status)));
+      panel.append(workspaceNode("p", "বিষয়: " + job.query));
+      panel.append(workspaceNode("p", "Row: " + (result.row_count || 0) + " · পূরণ করা cell: " + (result.populated_cells || 0)));
+      if (result.note) panel.append(workspaceNode("p", result.note));
+      if (result.answer) {
+        const answer = workspaceNode("p", result.answer);
+        answer.style.whiteSpace = "pre-wrap";
+        panel.append(answer);
+      }
+      const fields = Array.isArray(result.fields) ? result.fields : (job.fields || []);
+      const rows = Array.isArray(result.rows) ? result.rows : [];
+      if (rows.length) {
+        const table = document.createElement("table");
+        table.style.cssText = "width:100%;border-collapse:collapse;font-size:12px;margin-top:12px";
+        const head = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+        ["Source", ...fields].forEach(name => {
+          const th = document.createElement("th");
+          th.textContent = name;
+          th.style.cssText = "padding:9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top";
+          headerRow.append(th);
+        });
+        head.append(headerRow);
+        table.append(head);
+        const body = document.createElement("tbody");
+        rows.forEach(row => {
+          const tr = document.createElement("tr");
+          const sourceCell = document.createElement("td");
+          sourceCell.style.cssText = "padding:9px;border-bottom:1px solid var(--line);vertical-align:top";
+          sourceCell.append(workspaceNode("strong", row.source_title || "Source"));
+          const sourceLink = workspaceNode("a", row.source_url || "", "workspace-source");
+          sourceLink.href = row.source_url;
+          sourceLink.target = "_blank";
+          sourceLink.rel = "noopener noreferrer";
+          sourceCell.append(sourceLink);
+          tr.append(sourceCell);
+          fields.forEach(field => {
+            const td = document.createElement("td");
+            td.style.cssText = "padding:9px;border-bottom:1px solid var(--line);vertical-align:top";
+            const cell = row.fields && row.fields[field] ? row.fields[field] : {};
+            td.append(workspaceNode("strong", cell.value || "—"));
+            if (cell.evidence) {
+              const quote = workspaceNode("p", "“" + cell.evidence + "”");
+              quote.style.cssText = "margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.5";
+              td.append(quote);
+            }
+            tr.append(td);
+          });
+          body.append(tr);
+        });
+        table.append(body);
+        const scroll = workspaceNode("div");
+        scroll.style.overflowX = "auto";
+        scroll.append(table);
+        panel.append(scroll);
+      }
+      if (result.errors && result.errors.length) {
+        result.errors.forEach(error => panel.append(workspaceNode("p", error)));
+      }
+      if (["completed", "partial", "cancelled"].includes(job.status) && rows.length) {
+        const exportLink = workspaceNode("a", "CSV ডাউনলোড");
+        exportLink.href = "/api/datasets/" + encodeURIComponent(job.id) + "/export.csv";
+        exportLink.style.cssText = "display:inline-block;margin-top:12px;padding:10px 14px;border-radius:9px;background:var(--accent);color:#06271e;font-weight:800;text-decoration:none";
+        panel.append(exportLink);
+      }
+      datasetDetail.append(panel);
+    }
+
+    async function loadDatasetList() {
+      if (!datasetJobList) return;
+      try {
+        const data = await datasetApi("/api/datasets?limit=20");
+        datasetJobList.replaceChildren();
+        const jobs = Array.isArray(data.datasets) ? data.datasets : [];
+        if (!jobs.length) {
+          datasetJobList.append(workspaceNode("p", "এখনো কোনো Dataset job নেই।"));
+          return;
+        }
+        jobs.forEach(job => {
+          const card = workspaceNode("article", undefined, "result");
+          card.append(workspaceNode("strong", job.query));
+          card.append(workspaceNode("p", datasetStatusLabel(job.status) + " · Row: " + (job.row_count || 0)));
+          const actions = workspaceNode("div");
+          actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px";
+          const view = workspaceNode("button", "ফলাফল দেখুন");
+          view.type = "button";
+          view.addEventListener("click", async () => {
+            view.disabled = true;
+            try {
+              const detail = await datasetApi("/api/datasets/" + encodeURIComponent(job.id));
+              renderDatasetDetail(detail);
+            } catch (error) {
+              datasetManagementStatus.textContent = error.message;
+            } finally {
+              view.disabled = false;
+            }
+          });
+          actions.append(view);
+          if (job.status === "running") {
+            const cancel = workspaceNode("button", "Cancel");
+            cancel.type = "button";
+            cancel.addEventListener("click", async () => {
+              cancel.disabled = true;
+              try {
+                await datasetApi("/api/datasets/" + encodeURIComponent(job.id) + "/cancel", {method:"POST"});
+                datasetManagementStatus.textContent = "Dataset cancel-এর অনুরোধ পাঠানো হয়েছে।";
+                await loadDatasetList();
+              } catch (error) {
+                datasetManagementStatus.textContent = error.message;
+                cancel.disabled = false;
+              }
+            });
+            actions.append(cancel);
+          } else {
+            const remove = workspaceNode("button", "মুছুন");
+            remove.type = "button";
+            remove.addEventListener("click", async () => {
+              if (!window.confirm("এই Dataset job মুছে ফেলবেন?")) return;
+              remove.disabled = true;
+              try {
+                await datasetApi("/api/datasets/" + encodeURIComponent(job.id), {method:"DELETE"});
+                datasetManagementStatus.textContent = "Dataset মুছে ফেলা হয়েছে।";
+                datasetDetail.replaceChildren();
+                await loadDatasetList();
+              } catch (error) {
+                datasetManagementStatus.textContent = error.message;
+                remove.disabled = false;
+              }
+            });
+            actions.append(remove);
+          }
+          card.append(actions);
+          datasetJobList.append(card);
+        });
+      } catch (error) {
+        datasetJobList.replaceChildren(workspaceNode("p", error.message));
+      }
+    }
+
+    datasetCreateForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const submit = datasetCreateForm.querySelector("button[type=submit]");
+      const fields = datasetCreateForm.elements.fields.value
+        .split(/[\n,]/).map(value => value.trim()).filter(Boolean);
+      submit.disabled = true;
+      datasetManagementStatus.textContent = "Evidence-সহ Dataset তৈরি হচ্ছে…";
+      try {
+        const created = await datasetApi("/api/datasets", {
+          method:"POST",
+          body:JSON.stringify({
+            query:datasetCreateForm.elements.query.value.trim(),
+            fields
+          })
+        });
+        datasetCreateForm.reset();
+        datasetManagementStatus.textContent = "Dataset job শুরু হয়েছে। Job ID: " + created.dataset_id;
+        await loadDatasetList();
+      } catch (error) {
+        datasetManagementStatus.textContent = error.message;
       } finally {
         submit.disabled = false;
       }
