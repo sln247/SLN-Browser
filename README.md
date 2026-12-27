@@ -82,6 +82,12 @@ Agent runs are now recorded in a local SQLite database using Python's standard l
 The Agent now persists bounded findings checkpoints as sources are read and automatically recovers interrupted runs on server startup. Recent Agent runs remain visible in the workspace, where partial/failed/cancelled tasks can be resumed after a restart; previously collected source URLs are skipped. This is findings-level recovery, not a full browser DOM/session snapshot. Hybrid AI planning remains optional, with the deterministic rule planner as fallback. Both paths remain non-submitting by default; explicit public form submission is available only in Interactive mode after a separate user approval. Text-field filling also requires an explicit request. Run tests with `python -m unittest discover -s tests -v`.
 
 
+## Scheduled web monitoring
+
+SLN includes its own lightweight, read-only search monitor. Create a monitor with `POST /api/monitors` using `query` and `interval_minutes` (15 minutes to 7 days), list monitors with `GET /api/monitors`, pause/resume with `PATCH /api/monitors/{id}`, view snapshots/history with `GET /api/monitors/{id}`, and delete with `DELETE /api/monitors/{id}`. These management endpoints accept direct localhost clients only because the app has no user-account system.
+
+The scheduler uses the existing public SLN search providers and the existing SQLite database. It stores bounded search-result snapshots, detects changes between checks, keeps the latest 20 events per monitor, and limits the system to 20 active monitors. Due jobs are claimed atomically so multiple application workers do not normally execute the same scheduled check; overdue monitors are picked up after a restart. This monitors public search-result changes, not full-page DOM changes or authenticated websites. It does not log in, submit forms, or modify sites, and it requires no TinyFish service or paid API key.
+
 ## Agent document extraction
 
 The read-only browser can extract text from public HTML, PDF, and DOCX URLs. PDF downloads are limited to 8 MB and the first 30 pages; extracted output is capped at 18,000 characters. DOCX archive entries and expanded size are bounded. Scanned PDFs need OCR, and sites returning HTTP 403 remain inaccessible. Search candidates must match at least two distinct topic terms (or the single term for a one-word query) including a title match.
