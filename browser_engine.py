@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import socket
 import uuid
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -14,7 +15,45 @@ USER_AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobi
 MAX_HTML_BYTES = 2_000_000
 MAX_DOCUMENT_BYTES = 8_000_000
 MAX_TEXT_CHARS = 18_000
+SENSITIVE_FORM_FIELD_WORDS = re.compile(
+    r"\b(password|passcode|username|user name|one.time.code|otp|verification code|"
+    r"security code|cvv\d*|cvc\d*|credit card|debit card|card number|"
+    r"bank account|routing number|account number|national id|pin)\b",
+    re.IGNORECASE,
+)
+HIGH_RISK_FORM_WORDS = re.compile(
+    r"\b(login|log in|sign in|sign up|password|account|payment|pay now|"
+    r"purchase|checkout|buy now|order|refund|transfer|withdraw|delete|remove|"
+    r"cancel subscription|subscribe|book now|reserve now)\b",
+    re.IGNORECASE,
+)
+SENSITIVE_AUTOCOMPLETE_VALUES = {
+    "username", "current-password", "new-password", "one-time-code",
+    "cc-name", "cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc",
+}
 _sessions: dict[str, "BrowserSession"] = {}
+
+
+def _validate_form_submission_safety(form: BeautifulSoup, action: str) -> None:
+    """Reject authentication, payment and other high-risk forms before any request."""
+    description = [form.get_text(" ", strip=True), action]
+    for node in form.select("input, textarea, select"):
+        field_type = str(node.get("type", "")).strip().lower()
+        autocomplete = str(node.get("autocomplete", "")).strip().lower()
+        attributes = " ".join(
+            str(node.get(key, ""))
+            for key in ("name", "id", "placeholder", "aria-label", "title", "type", "autocomplete")
+        )
+        label = node.find_previous("label")
+        if label is not None:
+            attributes += " " + label.get_text(" ", strip=True)
+        if field_type == "password" or autocomplete in SENSITIVE_AUTOCOMPLETE_VALUES:
+            raise HTTPException(403, "Authentication, OTP বা payment field থাকা form জমা দেওয়া যাবে না।")
+        if SENSITIVE_FORM_FIELD_WORDS.search(attributes):
+            raise HTTPException(403, "সংবেদনশীল তথ্য চাওয়া form জমা দেওয়া যাবে না।")
+        description.append(attributes)
+    if HIGH_RISK_FORM_WORDS.search(" ".join(description)):
+        raise HTTPException(403, "Login, payment, purchase, transfer বা high-risk form জমা দেওয়া যাবে না।")
 
 
 def _read_limited_response(response: requests.Response, max_bytes: int = MAX_HTML_BYTES) -> tuple[bytes, str, str, str]:
@@ -159,13 +198,23 @@ class BrowserSession:
             raise HTTPException(404, "এই index-এ কোনো link পাওয়া যায়নি।")
         return self.open(links[index]["url"])
 
-    def submit_form(self, index: int, fields: dict[str, str]) -> dict:
+    def submit_form(
+        self,
+        index: int,
+        fields: dict[str, str],
+        confirmed: bool = False,
+    ) -> dict:
+        if not confirmed:
+            raise HTTPException(409, "Form জমা দিতে আলাদা স্পষ্ট confirmation প্রয়োজন।")
         forms = self.soup.select("form")
         if index < 0 or index >= min(len(forms), 30):
             raise HTTPException(404, "এই index-এ কোনো form পাওয়া যায়নি।")
         form = forms[index]
         action = validate_public_url(urljoin(self.url, form.get("action") or self.url))
         method = (form.get("method") or "get").lower()
+        if method not in {"get", "post"}:
+            raise HTTPException(400, "এই form method সমর্থিত নয়।")
+        _validate_form_submission_safety(form, action)
         data = {}
         for node in form.select("input, textarea, select"):
             name = node.get("name")
