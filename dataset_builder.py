@@ -171,7 +171,7 @@ def dataset_to_csv(dataset: dict[str, Any]) -> str:
     writer = csv.writer(output)
     header = ["Source title", "Source URL", "Source"]
     for name in fields:
-        header.extend([name, f"{name} evidence"])
+        header.extend([_safe_csv_cell(name), _safe_csv_cell(f"{name} evidence")])
     writer.writerow(header)
     for row in dataset.get("rows", [])[:MAX_DATASET_ROWS]:
         values: list[str] = [
