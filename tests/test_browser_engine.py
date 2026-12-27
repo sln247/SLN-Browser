@@ -1,6 +1,7 @@
 """Regression tests for browser form response handling."""
 
 import unittest
+from fastapi import HTTPException
 from unittest.mock import Mock, patch
 
 from bs4 import BeautifulSoup
@@ -37,7 +38,7 @@ class BrowserFormResponseTests(unittest.TestCase):
             b'{"success":true,"message":"Form received"}',
         )
 
-        result = session.submit_form(0, {"q": "test"})
+        result = session.submit_form(0, {"q": "test"}, confirmed=True)
 
         self.assertEqual(result["document_type"], "json")
         self.assertIn('"success": true', result["text"])
@@ -52,7 +53,7 @@ class BrowserFormResponseTests(unittest.TestCase):
             b'{"status":"ok"}',
         )
 
-        result = session.submit_form(0, {})
+        result = session.submit_form(0, {}, confirmed=True)
 
         self.assertEqual(result["document_type"], "json")
         self.assertIn('"status": "ok"', result["text"])
@@ -65,11 +66,66 @@ class BrowserFormResponseTests(unittest.TestCase):
             b"<body>Form submitted</body></html>",
         )
 
-        result = session.submit_form(0, {})
+        result = session.submit_form(0, {}, confirmed=True)
 
         self.assertEqual(result["document_type"], "html")
         self.assertEqual(result["title"], "Success")
         self.assertIn("Form submitted", result["text"])
+
+
+    def test_form_submission_requires_explicit_confirmation(self):
+        session = self._make_session("application/json", b'{"ok":true}')
+
+        with self.assertRaises(HTTPException) as caught:
+            session.submit_form(0, {"q": "test"})
+
+        self.assertEqual(caught.exception.status_code, 409)
+        session.http.post.assert_not_called()
+
+    @patch("browser_engine.validate_public_url", side_effect=lambda url: url)
+    def test_password_form_is_blocked_even_after_confirmation(self, _validate):
+        session = self._make_session("application/json", b'{"ok":true}')
+        session.soup = BeautifulSoup(
+            '<form action="/account/login" method="post">'
+            '<input type="text" name="username">'
+            '<input type="password" name="password">'
+            '<button type="submit">Continue</button>'
+            '</form>',
+            "html.parser",
+        )
+
+        with self.assertRaises(HTTPException) as caught:
+            session.submit_form(0, {"username": "user"}, confirmed=True)
+
+        self.assertEqual(caught.exception.status_code, 403)
+        session.http.post.assert_not_called()
+
+    @patch("browser_engine.validate_public_url", side_effect=lambda url: url)
+    def test_caller_supplied_sensitive_field_name_is_blocked(self, _validate):
+        session = self._make_session("application/json", b'{"ok":true}')
+
+        with self.assertRaises(HTTPException) as caught:
+            session.submit_form(0, {"password": "not-logged"}, confirmed=True)
+
+        self.assertEqual(caught.exception.status_code, 403)
+        session.http.post.assert_not_called()
+
+    @patch("browser_engine.validate_public_url", side_effect=lambda url: url)
+    def test_high_risk_transfer_form_is_blocked(self, _validate):
+        session = self._make_session("application/json", b'{"ok":true}')
+        session.soup = BeautifulSoup(
+            '<form action="/transfer" method="post">'
+            '<input name="recipient" value="123">'
+            '<button type="submit">Transfer funds</button>'
+            '</form>',
+            "html.parser",
+        )
+
+        with self.assertRaises(HTTPException) as caught:
+            session.submit_form(0, {"recipient": "123"}, confirmed=True)
+
+        self.assertEqual(caught.exception.status_code, 403)
+        session.http.post.assert_not_called()
 
 
 class BrowserSessionLifecycleTests(unittest.TestCase):

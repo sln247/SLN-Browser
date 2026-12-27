@@ -13,6 +13,54 @@ def _loopback_request():
 
 
 class AgentRouteTests(unittest.TestCase):
+    def test_local_http_form_submit_requires_confirmation_and_loopback(self):
+        from fastapi import HTTPException
+        from unittest.mock import Mock, patch
+
+        payload = server.BrowserFormRequest(
+            session_id="a" * 32,
+            index=0,
+            fields={"q": "test"},
+        )
+        with patch("server.get_session") as get_session:
+            with self.assertRaises(HTTPException) as caught:
+                server.browser_submit_form(payload, _loopback_request())
+        self.assertEqual(caught.exception.status_code, 409)
+        get_session.assert_not_called()
+
+        remote_request = SimpleNamespace(
+            client=SimpleNamespace(host="192.168.1.20"),
+            headers={},
+        )
+        confirmed = server.BrowserFormRequest(
+            session_id="a" * 32,
+            index=0,
+            fields={"q": "test"},
+            confirmed=True,
+        )
+        with patch("server.get_session") as get_session:
+            with self.assertRaises(HTTPException) as caught:
+                server.browser_submit_form(confirmed, remote_request)
+        self.assertEqual(caught.exception.status_code, 403)
+        get_session.assert_not_called()
+
+    def test_confirmed_local_http_form_submit_delegates_to_session(self):
+        from unittest.mock import Mock, patch
+
+        payload = server.BrowserFormRequest(
+            session_id="a" * 32,
+            index=2,
+            fields={"q": "test"},
+            confirmed=True,
+        )
+        session = SimpleNamespace(submit_form=Mock(return_value={"submitted": True}))
+        with patch("server.get_session", return_value=session):
+            result = server.browser_submit_form(payload, _loopback_request())
+
+        self.assertEqual(result, {"submitted": True})
+        session.submit_form.assert_called_once_with(2, {"q": "test"}, confirmed=True)
+
+
     def test_agent_run_has_one_registered_post_handler(self):
         routes = [
             route for route in server.app.routes
