@@ -14,7 +14,7 @@ from email.utils import parsedate_to_datetime
 import requests
 from bs4 import BeautifulSoup
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from browser_engine import close_session, get_session
@@ -22,6 +22,13 @@ from browser_backends import get_browser_backend
 from agent_planner import build_agent_plan
 from monitor_scheduler import monitor_scheduler_loop
 import monitor_store
+from dataset_builder import (
+    build_dataset_result,
+    build_dataset_task,
+    dataset_to_csv,
+    normalize_dataset_fields,
+)
+import dataset_store
 from playwright_backend import (
     click_interactive,
     close_interactive_session,
@@ -88,6 +95,12 @@ class MonitorCreateRequest(BaseModel):
 
 class MonitorStatusRequest(BaseModel):
     status: Literal["active", "paused"]
+
+
+class DatasetCreateRequest(BaseModel):
+    query: str = Field(min_length=3, max_length=250)
+    fields: list[str] = Field(min_length=1, max_length=12)
+    browser_engine: Literal["local", "playwright_cdp"] = "local"
 
 
 @app.get("/")
@@ -543,6 +556,137 @@ def make_summary(results: list[dict[str, str]]) -> str:
     return " ".join(snippets)
 
 
+@app.post("/api/datasets", status_code=202)
+def create_dataset(
+    payload: DatasetCreateRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> dict[str, str]:
+    require_loopback_browser_client(request)
+    try:
+        fields = normalize_dataset_fields(payload.fields)
+        task = build_dataset_task(payload.query, fields)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    try:
+        job = dataset_store.create_dataset_job(payload.query.strip(), fields)
+    except ValueError as exc:
+        raise HTTPException(429, str(exc)) from exc
+    agent_run_id: str | None = None
+    try:
+        agent_payload = AgentPlanRequest(task=task, browser_engine=payload.browser_engine)
+        agent_run_id = create_run(task, payload.browser_engine)
+        if not dataset_store.attach_agent_run(job["id"], agent_run_id):
+            raise RuntimeError("Dataset job could not be attached to its Agent run.")
+        cancel_event = threading.Event()
+        with _AGENT_CANCEL_LOCK:
+            _AGENT_CANCEL_EVENTS[agent_run_id] = cancel_event
+            _AGENT_APPROVAL_EVENTS[agent_run_id] = threading.Event()
+            _AGENT_APPROVAL_DECISIONS[agent_run_id] = None
+            _AGENT_REJECTED_APPROVALS.discard(agent_run_id)
+        background_tasks.add_task(
+            _execute_dataset_background,
+            job["id"],
+            agent_run_id,
+            agent_payload,
+            cancel_event,
+            payload.query.strip(),
+            fields,
+        )
+    except Exception as exc:
+        if agent_run_id:
+            finish_run(
+                agent_run_id,
+                "failed",
+                {"status": "failed", "findings": [], "steps": [], "error": type(exc).__name__},
+            )
+            with _AGENT_CANCEL_LOCK:
+                _AGENT_CANCEL_EVENTS.pop(agent_run_id, None)
+                _AGENT_APPROVAL_EVENTS.pop(agent_run_id, None)
+                _AGENT_APPROVAL_DECISIONS.pop(agent_run_id, None)
+                _AGENT_REJECTED_APPROVALS.discard(agent_run_id)
+        dataset_store.finish_dataset_job(
+            job["id"],
+            "failed",
+            {"status": "failed", "fields": fields, "rows": [], "row_count": 0,
+             "note": "Dataset job শুরু করা যায়নি।", "error": type(exc).__name__},
+        )
+        raise HTTPException(500, "Dataset job শুরু করা যায়নি।") from exc
+    return {"dataset_id": job["id"], "agent_run_id": agent_run_id or "", "status": "running"}
+
+
+@app.get("/api/datasets")
+def list_datasets(request: Request, limit: int = 20) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    jobs = dataset_store.list_dataset_jobs(limit)
+    return {
+        "datasets": [
+            {
+                "id": item["id"],
+                "query": item["query"],
+                "fields": item["fields"],
+                "agent_run_id": item["agent_run_id"],
+                "status": item["status"],
+                "created_at": item["created_at"],
+                "updated_at": item["updated_at"],
+                "row_count": item["row_count"],
+            }
+            for item in jobs
+        ]
+    }
+
+
+@app.get("/api/datasets/{dataset_id}")
+def get_dataset(dataset_id: str, request: Request) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    job = dataset_store.read_dataset_job(dataset_id)
+    if job is None:
+        raise HTTPException(404, "এই Dataset job পাওয়া যায়নি।")
+    return job
+
+
+@app.post("/api/datasets/{dataset_id}/cancel")
+def cancel_dataset(dataset_id: str, request: Request) -> dict[str, str]:
+    require_loopback_browser_client(request)
+    job = dataset_store.read_dataset_job(dataset_id)
+    if job is None:
+        raise HTTPException(404, "এই Dataset job পাওয়া যায়নি।")
+    if job["status"] != "running" or not job["agent_run_id"]:
+        raise HTTPException(409, "এই Dataset job আর চলমান নেই।")
+    agent_cancel(job["agent_run_id"])
+    return {"dataset_id": dataset_id, "status": "cancelling"}
+
+
+@app.get("/api/datasets/{dataset_id}/export.csv")
+def export_dataset(dataset_id: str, request: Request) -> Response:
+    require_loopback_browser_client(request)
+    job = dataset_store.read_dataset_job(dataset_id)
+    if job is None:
+        raise HTTPException(404, "এই Dataset job পাওয়া যায়নি।")
+    if job["status"] not in {"completed", "partial", "cancelled"} or not job["row_count"]:
+        raise HTTPException(409, "Dataset-এ export করার মতো সম্পন্ন row নেই।")
+    csv_content = dataset_to_csv(job["result"])
+    return Response(
+        content=csv_content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="sln-dataset-{dataset_id[:8]}.csv"'},
+    )
+
+
+@app.delete("/api/datasets/{dataset_id}")
+def delete_dataset(dataset_id: str, request: Request) -> dict[str, bool]:
+    require_loopback_browser_client(request)
+    job = dataset_store.read_dataset_job(dataset_id)
+    if job is None:
+        raise HTTPException(404, "এই Dataset job পাওয়া যায়নি।")
+    if job["status"] == "running":
+        raise HTTPException(409, "চলমান Dataset আগে Cancel করুন।")
+    if not dataset_store.delete_dataset_job(dataset_id):
+        raise HTTPException(409, "Dataset job মুছে ফেলা যায়নি।")
+    return {"deleted": True}
+
+
 @app.post("/api/monitors", status_code=201)
 def create_web_monitor(
     payload: MonitorCreateRequest,
@@ -822,8 +966,9 @@ def browser_interactive_close_session(session_id: str, request: Request) -> dict
 
 @app.on_event("startup")
 def recover_interrupted_agent_runs() -> None:
-    """Make runs interrupted by a previous process restart resumable."""
+    """Recover Agent runs first, then reconcile dependent Dataset jobs."""
     recover_interrupted_runs()
+    recover_interrupted_dataset_jobs()
 
 
 @app.on_event("startup")
@@ -1700,6 +1845,80 @@ def _execute_agent_background(
             _AGENT_PENDING_ACTIONS.pop(run_id, None)
             _AGENT_APPROVAL_DECISIONS.pop(run_id, None)
             _AGENT_REJECTED_APPROVALS.discard(run_id)
+
+
+def _execute_dataset_background(
+    dataset_id: str,
+    agent_run_id: str,
+    payload: AgentPlanRequest,
+    cancel_event: threading.Event,
+    query: str,
+    fields: list[str],
+) -> None:
+    """Run the existing bounded Agent, then persist its evidence-validated dataset."""
+    try:
+        _execute_agent_background(agent_run_id, payload, cancel_event)
+        record = read_run(agent_run_id)
+        if record is None:
+            raise RuntimeError("Agent run record was not found.")
+        agent_result = record.get("result") or {}
+        dataset = build_dataset_result(agent_result, fields, query)
+        dataset["agent_run_id"] = agent_run_id
+        agent_status = record.get("status")
+        if agent_status == "cancelled":
+            status = "cancelled"
+        elif agent_status == "failed":
+            status = "partial" if dataset["rows"] else "failed"
+        else:
+            status = dataset["status"]
+        dataset_store.finish_dataset_job(dataset_id, status, dataset)
+    except Exception as exc:
+        dataset_store.finish_dataset_job(
+            dataset_id,
+            "failed",
+            {
+                "status": "failed", "fields": fields, "rows": [], "row_count": 0,
+                "note": "Dataset তৈরি করা যায়নি।", "error": type(exc).__name__,
+                "agent_run_id": agent_run_id,
+            },
+        )
+
+
+def recover_interrupted_dataset_jobs() -> int:
+    """Reconcile Dataset jobs against Agent run records after a process restart."""
+    recovered = 0
+    for job in dataset_store.list_active_dataset_jobs():
+        record = read_run(job.get("agent_run_id", "")) if job.get("agent_run_id") else None
+        if record is None:
+            dataset_store.finish_dataset_job(
+                job["id"], "failed",
+                {"status": "failed", "fields": job["fields"], "rows": [], "row_count": 0,
+                 "note": "Agent run record পাওয়া যায়নি; Dataset job পুনরুদ্ধার করা যায়নি।"},
+            )
+            recovered += 1
+            continue
+        if record.get("status") == "running":
+            continue
+        try:
+            dataset = build_dataset_result(record.get("result") or {}, job["fields"], job["query"])
+            dataset["agent_run_id"] = job["agent_run_id"]
+            agent_status = record.get("status")
+            if agent_status == "cancelled":
+                status = "cancelled"
+            elif agent_status == "failed":
+                status = "partial" if dataset["rows"] else "failed"
+            else:
+                status = dataset["status"]
+            dataset_store.finish_dataset_job(job["id"], status, dataset)
+        except Exception as exc:
+            dataset_store.finish_dataset_job(
+                job["id"], "failed",
+                {"status": "failed", "fields": job["fields"], "rows": [], "row_count": 0,
+                 "note": "Restart-এর পর Dataset job পুনরুদ্ধার করা যায়নি।",
+                 "error": type(exc).__name__},
+            )
+        recovered += 1
+    return recovered
 
 
 @app.post("/api/agent/start", status_code=202)
