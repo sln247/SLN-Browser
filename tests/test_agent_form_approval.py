@@ -3,9 +3,17 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 import agent_hybrid
 import server
+
+
+def _loopback_request():
+    return SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={},
+    )
 
 
 class FakeInteractiveBackend:
@@ -67,6 +75,30 @@ class FakeInteractiveBackend:
 
 
 class AgentFormApprovalTests(unittest.TestCase):
+    def test_form_submission_requires_explicit_user_intent(self):
+        explicit_tasks = [
+            "Submit this contact form",
+            "form submit",
+            "এই ফর্মটি জমা দাও",
+            "ফর্মটি সাবমিট করো",
+            "বার্তা পাঠাও",
+        ]
+        for task in explicit_tasks:
+            with self.subTest(task=task):
+                self.assertTrue(server.user_explicitly_requested_form_submission(task))
+
+    def test_research_or_link_requests_do_not_authorize_form_submission(self):
+        non_submission_tasks = [
+            "Research this contact page",
+            "Read the form fields and explain them",
+            "Find the contact form and send me its URL",
+            "এই পৃষ্ঠার যোগাযোগ ফর্ম সম্পর্কে তথ্য দাও",
+            "লিংকগুলো আমাকে পাঠাও",
+        ]
+        for task in non_submission_tasks:
+            with self.subTest(task=task):
+                self.assertFalse(server.user_explicitly_requested_form_submission(task))
+
     def _run_with_decision(self, decision):
         run_id = ("a" if decision == "approve" else "b") * 32
         cancel_event = threading.Event()
@@ -144,6 +176,7 @@ class AgentFormApprovalTests(unittest.TestCase):
                                                     request_id=pending["request_id"],
                                                     decision=decision,
                                                 ),
+                                                _loopback_request(),
                                             )
                                         self.assertEqual(response["status"], "approved" if decision == "approve" else "rejected")
                                     thread.join(timeout=10)
