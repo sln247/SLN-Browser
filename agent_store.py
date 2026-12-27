@@ -49,14 +49,19 @@ def _initialize() -> None:
         db.execute("CREATE INDEX IF NOT EXISTS idx_agent_runs_updated ON agent_runs(updated_at DESC)")
 
 
-def create_run(task: str) -> str:
+def create_run(task: str, browser_engine: str = "local") -> str:
     _initialize()
     run_id = uuid.uuid4().hex
     now = _now()
+    metadata = json.dumps(
+        {"browser_engine": browser_engine if browser_engine in {"local", "playwright_cdp"} else "local"},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
     with _LOCK, _connect() as db:
         db.execute(
-            "INSERT INTO agent_runs(id, task, status, created_at, updated_at) VALUES(?,?,?,?,?)",
-            (run_id, task[:1000], "running", now, now),
+            "INSERT INTO agent_runs(id, task, status, created_at, updated_at, result_json) VALUES(?,?,?,?,?,?)",
+            (run_id, task[:1000], "running", now, now, metadata),
         )
     return run_id
 
@@ -114,10 +119,14 @@ def update_run_progress(
             if isinstance(item, dict) and isinstance(item.get("url"), str)
         ] if isinstance(checkpoint, list) else []
         payload: dict[str, Any] = {
+            key: value for key, value in previous.items()
+            if key not in {"steps", "progress", "pending_confirmation", "findings", "truncated"}
+        }
+        payload.update({
             "steps": bounded_steps,
             "progress": True,
             "pending_confirmation": bounded_pending,
-        }
+        })
         if bounded_findings:
             payload["findings"] = bounded_findings
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -191,6 +200,7 @@ def recover_interrupted_runs() -> dict[str, int]:
             if len(payload.encode("utf-8")) > 256_000:
                 result = {
                     "status": status,
+                    "browser_engine": result.get("browser_engine", "local"),
                     "findings": findings[-12:] if has_findings else [],
                     "steps": steps[-20:],
                     "note": "Server restarted; bounded checkpoint retained.",
