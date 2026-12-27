@@ -39,6 +39,17 @@ class InteractiveBrowserUiTests(unittest.TestCase):
         self.assertIn('setTimeout(resolve, 800)', html)
         self.assertIn('লাইভ কাজের ধাপ', html)
 
+    def test_monitor_workspace_creates_and_manages_durable_schedules(self):
+        html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="monitorCreateForm"', html)
+        self.assertIn('name="interval_minutes"', html)
+        self.assertIn('monitorApi("/api/monitors"', html)
+        self.assertIn('method:"PATCH"', html)
+        self.assertIn('method:"DELETE"', html)
+        self.assertIn('function loadMonitorList()', html)
+        self.assertIn('পরীক্ষার ইতিহাস', html)
+        self.assertIn('Monitor তৈরি হয়েছে', html)
+
     def test_browser_page_has_capability_discovery_and_real_controls(self):
         html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="browserEngine"', html)

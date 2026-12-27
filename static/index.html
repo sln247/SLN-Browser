@@ -289,7 +289,26 @@
     </section>
     <section id="monitorPage" class="page-view">
       <div class="page-head"><button class="back-btn" data-home type="button">←</button><h2>Monitor</h2></div>
-      <div class="coming"><strong>ম্যানুয়াল ওয়েবপেজ চেক</strong><p>URL দিয়ে এখনই পেজটি পরীক্ষা করুন। আগের চেকের সঙ্গে পাঠ্যের পরিবর্তন স্থানীয়ভাবে তুলনা করা হবে। এটি এখনো স্বয়ংক্রিয়/নির্ধারিত monitoring নয়।</p></div>
+      <section class="result">
+        <h3>স্বয়ংক্রিয় ওয়েব পর্যবেক্ষণ</h3>
+        <p>পাবলিক ওয়েব সার্চ নির্দিষ্ট বিরতিতে চলবে। নতুন ফলাফল এলে আগের সংরক্ষিত ফলাফলের সঙ্গে তুলনা করে পরিবর্তন দেখাবে।</p>
+        <form id="monitorCreateForm" class="workspace-form">
+          <label for="monitorQuery">কী পর্যবেক্ষণ করবেন?</label>
+          <textarea id="monitorQuery" name="query" rows="2" maxlength="300" required placeholder="যেমন: বাংলাদেশের অর্থনীতি সম্পর্কিত নতুন সরকারি প্রতিবেদন"></textarea>
+          <label for="monitorInterval">পরীক্ষার বিরতি</label>
+          <select id="monitorInterval" name="interval_minutes">
+            <option value="15">প্রতি ১৫ মিনিট</option>
+            <option value="60" selected>প্রতি ১ ঘণ্টা</option>
+            <option value="360">প্রতি ৬ ঘণ্টা</option>
+            <option value="1440">প্রতিদিন</option>
+            <option value="10080">প্রতি ৭ দিন</option>
+          </select>
+          <button type="submit">Monitor তৈরি করুন</button>
+        </form>
+        <p id="monitorManagementStatus" class="workspace-status" role="status" aria-live="polite"></p>
+        <div id="monitorList" class="workspace-output"></div>
+      </section>
+      <div class="coming"><strong>তাৎক্ষণিক একবারের চেক</strong><p>শুধু একটি URL বা বিষয় এখনই পরীক্ষা করতে চাইলে নিচের অপশন ব্যবহার করুন।</p></div>
       <form class="workspace-form" data-workspace="monitor"><textarea name="task" rows="2" maxlength="1000" required placeholder="https://example.com"></textarea><button type="submit">এখনই পরীক্ষা</button></form>
       <div class="workspace-status" role="status" aria-live="polite"></div><div class="workspace-output"></div>
     </section>
@@ -610,6 +629,7 @@
       }
       document.querySelectorAll(".side-nav [data-page]").forEach(el => el.classList.toggle("active", el.dataset.page === name));
       document.getElementById("drawerBackdrop").classList.remove("open");
+      if (name === "monitor") loadMonitorList();
       window.scrollTo({top:0,behavior:"smooth"});
     }
     const agentTaskForm = document.getElementById("agentTaskForm");
@@ -1010,7 +1030,7 @@
       });
       container.append(section);
     }
-    document.querySelectorAll(".workspace-form").forEach(workspaceForm => {
+    document.querySelectorAll(".workspace-form:not(#monitorCreateForm)").forEach(workspaceForm => {
       workspaceForm.addEventListener("submit", async event => {
         event.preventDefault();
         const mode = workspaceForm.dataset.workspace;
@@ -1083,6 +1103,143 @@
           submit.disabled = false;
         }
       });
+    });
+
+    const monitorCreateForm = document.getElementById("monitorCreateForm");
+    const monitorManagementStatus = document.getElementById("monitorManagementStatus");
+    const monitorList = document.getElementById("monitorList");
+
+    function monitorDate(value) {
+      if (!value) return "এখনো পরীক্ষা হয়নি";
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+    }
+
+    async function monitorApi(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: {"Content-Type":"application/json", ...(options.headers || {})},
+        cache:"no-store"
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Monitor request ব্যর্থ হয়েছে।");
+      return data;
+    }
+
+    async function loadMonitorList() {
+      if (!monitorList) return;
+      try {
+        const data = await monitorApi("/api/monitors?limit=20");
+        monitorList.replaceChildren();
+        const monitors = Array.isArray(data.monitors) ? data.monitors : [];
+        if (!monitors.length) {
+          monitorList.append(workspaceNode("p", "এখনো কোনো Monitor তৈরি করা হয়নি।"));
+          return;
+        }
+        monitors.forEach(monitor => {
+          const card = workspaceNode("article", undefined, "result");
+          card.append(workspaceNode("strong", monitor.query));
+          const statusLabel = monitor.status === "active" ? "চালু" : "বিরতি";
+          const intervalLabel = monitor.interval_minutes >= 1440
+            ? (monitor.interval_minutes / 1440) + " দিন"
+            : monitor.interval_minutes >= 60
+              ? (monitor.interval_minutes / 60) + " ঘণ্টা"
+              : monitor.interval_minutes + " মিনিট";
+          card.append(workspaceNode("p", statusLabel + " · প্রতি " + intervalLabel + " · মোট পরীক্ষা: " + (monitor.run_count || 0)));
+          card.append(workspaceNode("p", "সর্বশেষ পরীক্ষা: " + monitorDate(monitor.last_run_at)));
+          if (monitor.status === "active") card.append(workspaceNode("p", "পরবর্তী পরীক্ষা: " + monitorDate(monitor.next_run_at)));
+          if (monitor.last_error) {
+            const error = workspaceNode("p", "সর্বশেষ ত্রুটি: " + monitor.last_error);
+            error.style.color = "var(--muted)";
+            card.append(error);
+          } else if (monitor.last_summary) {
+            card.append(workspaceNode("p", monitor.last_summary));
+          }
+          const actions = workspaceNode("div");
+          actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
+          const toggle = workspaceNode("button", monitor.status === "active" ? "বিরতি দিন" : "আবার চালু");
+          toggle.type = "button";
+          toggle.addEventListener("click", async () => {
+            toggle.disabled = true;
+            try {
+              await monitorApi("/api/monitors/" + encodeURIComponent(monitor.id), {
+                method:"PATCH",
+                body:JSON.stringify({status:monitor.status === "active" ? "paused" : "active"})
+              });
+              monitorManagementStatus.textContent = "Monitor-এর অবস্থা আপডেট হয়েছে।";
+              await loadMonitorList();
+            } catch (error) {
+              monitorManagementStatus.textContent = error.message;
+              toggle.disabled = false;
+            }
+          });
+          const history = workspaceNode("button", "ইতিহাস");
+          history.type = "button";
+          history.addEventListener("click", async () => {
+            history.disabled = true;
+            try {
+              const detail = await monitorApi("/api/monitors/" + encodeURIComponent(monitor.id));
+              const section = workspaceNode("section", undefined, "result");
+              section.append(workspaceNode("strong", "পরীক্ষার ইতিহাস"));
+              (detail.history || []).forEach(event => {
+                section.append(workspaceNode(
+                  "p",
+                  monitorDate(event.checked_at) + " · " + (event.changed ? "পরিবর্তন শনাক্ত" : "কোনো পরিবর্তন নেই")
+                ));
+                if (event.summary) section.append(workspaceNode("p", event.summary));
+                (event.snapshot || []).forEach(item => section.append(workspaceCard(item)));
+              });
+              card.append(section);
+            } catch (error) {
+              monitorManagementStatus.textContent = error.message;
+            } finally {
+              history.disabled = false;
+            }
+          });
+          const remove = workspaceNode("button", "মুছে ফেলুন");
+          remove.type = "button";
+          remove.addEventListener("click", async () => {
+            if (!window.confirm("এই Monitor এবং এর সংরক্ষিত ইতিহাস মুছে ফেলবেন?")) return;
+            remove.disabled = true;
+            try {
+              await monitorApi("/api/monitors/" + encodeURIComponent(monitor.id), {method:"DELETE"});
+              monitorManagementStatus.textContent = "Monitor মুছে ফেলা হয়েছে।";
+              await loadMonitorList();
+            } catch (error) {
+              monitorManagementStatus.textContent = error.message;
+              remove.disabled = false;
+            }
+          });
+          actions.append(toggle, history, remove);
+          card.append(actions);
+          monitorList.append(card);
+        });
+      } catch (error) {
+        monitorList.replaceChildren(workspaceNode("p", error.message));
+      }
+    }
+
+    monitorCreateForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const submit = monitorCreateForm.querySelector("button[type=submit]");
+      submit.disabled = true;
+      monitorManagementStatus.textContent = "Monitor তৈরি হচ্ছে…";
+      try {
+        const created = await monitorApi("/api/monitors", {
+          method:"POST",
+          body:JSON.stringify({
+            query:monitorCreateForm.elements.query.value.trim(),
+            interval_minutes:Number(monitorCreateForm.elements.interval_minutes.value)
+          })
+        });
+        monitorCreateForm.reset();
+        monitorManagementStatus.textContent = "Monitor তৈরি হয়েছে; প্রথম পরীক্ষা পরবর্তী scheduler cycle-এ শুরু হবে।";
+        await loadMonitorList();
+      } catch (error) {
+        monitorManagementStatus.textContent = error.message;
+      } finally {
+        submit.disabled = false;
+      }
     });
 
     document.querySelectorAll("[data-page]").forEach(el => el.addEventListener("click", () => openPage(el.dataset.page)));

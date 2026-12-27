@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Literal
 from urllib.parse import quote_plus, urlsplit, urlunsplit
@@ -19,6 +20,8 @@ from pydantic import BaseModel, Field
 from browser_engine import close_session, get_session
 from browser_backends import get_browser_backend
 from agent_planner import build_agent_plan
+from monitor_scheduler import monitor_scheduler_loop
+import monitor_store
 from playwright_backend import (
     click_interactive,
     close_interactive_session,
@@ -41,6 +44,7 @@ _AGENT_PENDING_ACTIONS: dict[str, dict[str, Any]] = {}
 _AGENT_APPROVAL_DECISIONS: dict[str, bool | None] = {}
 _AGENT_REJECTED_APPROVALS: set[str] = set()
 AGENT_APPROVAL_TIMEOUT_SECONDS = 120
+_MONITOR_SCHEDULER_TASK: asyncio.Task[None] | None = None
 
 
 class AgentRunCancelled(Exception):
@@ -75,6 +79,15 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 class SearchRequest(BaseModel):
     q: str = Field(min_length=1, max_length=300)
     limit: int = Field(default=10, ge=1, le=20)
+
+
+class MonitorCreateRequest(BaseModel):
+    query: str = Field(min_length=3, max_length=300)
+    interval_minutes: int = Field(default=60, ge=15, le=10080)
+
+
+class MonitorStatusRequest(BaseModel):
+    status: Literal["active", "paused"]
 
 
 @app.get("/")
@@ -530,6 +543,58 @@ def make_summary(results: list[dict[str, str]]) -> str:
     return " ".join(snippets)
 
 
+@app.post("/api/monitors", status_code=201)
+def create_web_monitor(
+    payload: MonitorCreateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    try:
+        return monitor_store.create_monitor(payload.query, payload.interval_minutes)
+    except ValueError as exc:
+        raise HTTPException(429, str(exc)) from exc
+
+
+@app.get("/api/monitors")
+def list_web_monitors(request: Request, limit: int = 20) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    return {"monitors": monitor_store.list_monitors(limit)}
+
+
+@app.get("/api/monitors/{monitor_id}")
+def get_web_monitor(monitor_id: str, request: Request) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    monitor = monitor_store.read_monitor(monitor_id)
+    if monitor is None:
+        raise HTTPException(404, "এই Monitor পাওয়া যায়নি।")
+    return monitor
+
+
+@app.patch("/api/monitors/{monitor_id}")
+def update_web_monitor(
+    monitor_id: str,
+    payload: MonitorStatusRequest,
+    request: Request,
+) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    monitor = monitor_store.set_monitor_status(monitor_id, payload.status)
+    if monitor is None:
+        raise HTTPException(404, "এই Monitor পাওয়া যায়নি।")
+    return monitor
+
+
+@app.delete("/api/monitors/{monitor_id}")
+def delete_web_monitor(monitor_id: str, request: Request) -> dict[str, bool]:
+    require_loopback_browser_client(request)
+    if not monitor_store.delete_monitor(monitor_id):
+        raise HTTPException(404, "এই Monitor পাওয়া যায়নি।")
+    return {"deleted": True}
+
+
+def _search_for_monitor(query: str, limit: int) -> dict[str, Any]:
+    return search(SearchRequest(q=query, limit=limit))
+
+
 @app.post("/api/search")
 def search(payload: SearchRequest) -> dict[str, Any]:
     query = payload.q.strip()
@@ -759,6 +824,32 @@ def browser_interactive_close_session(session_id: str, request: Request) -> dict
 def recover_interrupted_agent_runs() -> None:
     """Make runs interrupted by a previous process restart resumable."""
     recover_interrupted_runs()
+
+
+@app.on_event("startup")
+async def start_monitor_scheduler() -> None:
+    """Start one low-resource scheduler for durable read-only web monitors."""
+    global _MONITOR_SCHEDULER_TASK
+    await asyncio.to_thread(monitor_store.list_monitors, 1)
+    if _MONITOR_SCHEDULER_TASK is None or _MONITOR_SCHEDULER_TASK.done():
+        _MONITOR_SCHEDULER_TASK = asyncio.create_task(
+            monitor_scheduler_loop(_search_for_monitor, poll_interval_seconds=15),
+            name="sln-read-only-monitor-scheduler",
+        )
+
+
+@app.on_event("shutdown")
+async def stop_monitor_scheduler() -> None:
+    """Stop the scheduler cleanly before the application shuts down."""
+    global _MONITOR_SCHEDULER_TASK
+    task = _MONITOR_SCHEDULER_TASK
+    _MONITOR_SCHEDULER_TASK = None
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 @app.on_event("shutdown")
