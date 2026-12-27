@@ -90,6 +90,15 @@ class DatasetBuilderTests(unittest.TestCase):
         self.assertEqual(dataset["rows"], [])
         self.assertEqual(dataset["row_count"], 0)
 
+    def test_csv_sanitizes_user_controlled_field_headers(self):
+        dataset = build_dataset_result(
+            {"findings": [], "structured_comparison": []},
+            ["=SUM(A1:A2)"],
+            "Test",
+        )
+        csv_text = dataset_to_csv(dataset)
+        self.assertIn("'=SUM(A1:A2)", csv_text)
+
     def test_csv_neutralizes_spreadsheet_formula_injection(self):
         dataset = build_dataset_result(
             {
