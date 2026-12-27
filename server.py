@@ -478,6 +478,24 @@ def agent_page_is_relevant(query: str, title: str, text: str) -> bool:
     return title_hits >= 2 or (title_hits >= 1 and body_hits >= 2) or body_hits >= 5
 
 
+FORM_SUBMISSION_INTENT_RE = re.compile(
+    r"(?:"
+    r"\\b(?:submit|send|post)\\s+(?:(?:the|this|that|a|an)\\s+)?(?:form|application|message|request)\\b"
+    r"|\\bsubmit\\b.{0,40}\\bform\\b"
+    r"|\\bform\\b.{0,24}\\bsubmit\\b"
+    r"|(?:ফর্ম|ফরম).{0,30}(?:জমা|সাবমিট|পাঠাও|পাঠিয়ে|প্রেরণ)"
+    r"|(?:জমা|সাবমিট).{0,20}(?:ফর্ম|ফরম)"
+    r"|(?:জমা\\s*(?:দাও|দিন|করো|করুন)|সাবমিট\\s*(?:করো|করুন|দাও|দিন)|পাঠিয়ে\\s*দাও|পাঠিয়ে\\s*দিন|বার্তা\\s*পাঠাও|প্রেরণ\\s*করো)"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def user_explicitly_requested_form_submission(task: str) -> bool:
+    """Fail closed unless the user's task text explicitly asks to submit a form."""
+    return bool(FORM_SUBMISSION_INTENT_RE.search(task or ""))
+
+
 def agent_target_page_count(task: str, direct_url: bool = False) -> int:
     """Choose a bounded page budget from the task; explicit counts take priority."""
     if direct_url:
@@ -983,6 +1001,11 @@ def _agent_run_execute_inner(
         session_id: str, selector: str
     ) -> dict[str, Any]:
         check_cancelled()
+        if not user_explicitly_requested_form_submission(task):
+            return {
+                "approved": False,
+                "reason": "The user's task did not explicitly request form submission; no approval prompt was created.",
+            }
         if not run_id:
             return {"approved": False, "reason": "Background approval is unavailable."}
         with _AGENT_CANCEL_LOCK:
@@ -1599,8 +1622,10 @@ def agent_cancel(run_id: str) -> dict[str, str]:
 def agent_approval(
     run_id: str,
     payload: AgentApprovalRequest,
+    request: Request,
 ) -> dict[str, str]:
     """Approve or reject the exact pending form action for one active run."""
+    require_loopback_browser_client(request)
     record = read_run(run_id)
     if record is None:
         raise HTTPException(404, "এই Agent run পাওয়া যায়নি।")
