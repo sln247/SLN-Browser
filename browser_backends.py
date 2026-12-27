@@ -10,8 +10,10 @@ from playwright_backend import (
     close_interactive_session,
     create_interactive_session,
     fill_interactive,
+    inspect_form_submit,
     run_browser_coroutine,
     scroll_interactive,
+    submit_form_interactive,
 )
 
 
@@ -28,6 +30,13 @@ class BrowserBackend(Protocol):
     def scroll_page(self, session_id: str, delta_y: int) -> dict[str, Any]: ...
 
     def fill_field(self, session_id: str, selector: str, text: str) -> dict[str, Any]: ...
+
+    def inspect_form_submit(self, session_id: str, selector: str) -> dict[str, Any]: ...
+
+    def submit_form(
+        self, session_id: str, selector: str, confirmed: bool,
+        expected_details: dict[str, Any],
+    ) -> dict[str, Any]: ...
 
     def close_session(self, session_id: str) -> bool: ...
 
@@ -49,6 +58,15 @@ class LocalHTTPBrowserBackend:
 
     def fill_field(self, session_id: str, selector: str, text: str) -> dict[str, Any]:
         raise HTTPException(400, "SLN Local HTTP browser arbitrary field typing সমর্থন করে না।")
+
+    def inspect_form_submit(self, session_id: str, selector: str) -> dict[str, Any]:
+        raise HTTPException(400, "SLN Local HTTP browser interactive form submit সমর্থন করে না।")
+
+    def submit_form(
+        self, session_id: str, selector: str, confirmed: bool,
+        expected_details: dict[str, Any],
+    ) -> dict[str, Any]:
+        raise HTTPException(400, "SLN Local HTTP browser interactive form submit সমর্থন করে না।")
 
     def close_session(self, session_id: str) -> bool:
         return close_session(session_id)
@@ -79,6 +97,23 @@ class PlaywrightCDPBrowserBackend:
         return run_browser_coroutine(
             fill_interactive(session_id, selector, text, confirmed=False),
             timeout=20,
+        )
+
+    def inspect_form_submit(self, session_id: str, selector: str) -> dict[str, Any]:
+        return run_browser_coroutine(
+            inspect_form_submit(session_id, selector), timeout=20
+        )
+
+    def submit_form(
+        self, session_id: str, selector: str, confirmed: bool,
+        expected_details: dict[str, Any],
+    ) -> dict[str, Any]:
+        return run_browser_coroutine(
+            submit_form_interactive(
+                session_id, selector, confirmed=confirmed,
+                expected_details=expected_details,
+            ),
+            timeout=45,
         )
 
     def close_session(self, session_id: str) -> bool:

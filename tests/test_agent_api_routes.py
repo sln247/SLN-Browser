@@ -1,7 +1,15 @@
 """Route registration regression tests for the Agent API."""
 import unittest
+from types import SimpleNamespace
 
 import server
+
+
+def _loopback_request():
+    return SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={},
+    )
 
 
 class AgentRouteTests(unittest.TestCase):
@@ -45,7 +53,11 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(background.tasks[0].args[:2], (run_id, payload))
         self.assertIsInstance(background.tasks[0].args[2], threading.Event)
         with server._AGENT_CANCEL_LOCK:
+            self.assertIsInstance(server._AGENT_APPROVAL_EVENTS[run_id], threading.Event)
             server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+            server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+            server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+            server._AGENT_REJECTED_APPROVALS.discard(run_id)
 
     def test_background_worker_persists_terminal_result(self):
         from unittest.mock import patch
@@ -54,8 +66,11 @@ class AgentRouteTests(unittest.TestCase):
         import threading
         result = {"status": "completed", "steps": [], "findings": []}
         cancel_event = threading.Event()
+        approval_event = threading.Event()
         with server._AGENT_CANCEL_LOCK:
             server._AGENT_CANCEL_EVENTS["run-123"] = cancel_event
+            server._AGENT_APPROVAL_EVENTS["run-123"] = approval_event
+            server._AGENT_APPROVAL_DECISIONS["run-123"] = None
         with patch("server._agent_run_execute", return_value=result) as execute:
             with patch("server.finish_run") as finish:
                 server._execute_agent_background("run-123", payload, cancel_event)
@@ -66,6 +81,9 @@ class AgentRouteTests(unittest.TestCase):
         finish.assert_called_once_with("run-123", "completed", result)
         with server._AGENT_CANCEL_LOCK:
             self.assertNotIn("run-123", server._AGENT_CANCEL_EVENTS)
+            self.assertNotIn("run-123", server._AGENT_APPROVAL_EVENTS)
+            self.assertNotIn("run-123", server._AGENT_APPROVAL_DECISIONS)
+            self.assertNotIn("run-123", server._AGENT_REJECTED_APPROVALS)
 
     def test_background_worker_records_safe_failure(self):
         from fastapi import HTTPException
@@ -148,6 +166,9 @@ class AgentRouteTests(unittest.TestCase):
         self.assertEqual(background.tasks[0].args[3], [finding])
         with server._AGENT_CANCEL_LOCK:
             server._AGENT_CANCEL_EVENTS.pop(new_id, None)
+            server._AGENT_APPROVAL_EVENTS.pop(new_id, None)
+            server._AGENT_APPROVAL_DECISIONS.pop(new_id, None)
+            server._AGENT_REJECTED_APPROVALS.discard(new_id)
 
     def test_agent_resume_rejects_completed_run(self):
         from fastapi import BackgroundTasks, HTTPException
@@ -164,6 +185,165 @@ class AgentRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 server.agent_resume("3" * 32, request, BackgroundTasks())
         self.assertEqual(caught.exception.status_code, 409)
+
+    def test_agent_approval_endpoint_is_registered(self):
+        routes = [
+            route for route in server.app.routes
+            if getattr(route, "path", None) == "/api/agent/history/{run_id}/approval"
+            and "POST" in getattr(route, "methods", set())
+        ]
+        self.assertEqual(len(routes), 1)
+        self.assertEqual(routes[0].endpoint.__name__, "agent_approval")
+
+    def test_agent_approval_binds_decision_to_pending_request_id(self):
+        import threading
+        from unittest.mock import patch
+
+        run_id, request_id = "a" * 32, "b" * 32
+        approval_event = threading.Event()
+        cancel_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_APPROVAL_EVENTS[run_id] = approval_event
+            server._AGENT_CANCEL_EVENTS[run_id] = cancel_event
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": request_id}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                response = server.agent_approval(
+                    run_id,
+                    server.AgentApprovalRequest(request_id=request_id, decision="approve"),
+                _loopback_request(),
+                )
+            self.assertEqual(response["status"], "approved")
+            self.assertTrue(approval_event.is_set())
+            self.assertTrue(server._AGENT_APPROVAL_DECISIONS[run_id])
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
+    def test_agent_approval_rejects_if_run_is_cancelling(self):
+        import threading
+        from fastapi import HTTPException
+        from unittest.mock import patch
+
+        run_id, request_id = "f" * 32, "1" * 32
+        cancel_event = threading.Event()
+        cancel_event.set()
+        approval_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS[run_id] = cancel_event
+            server._AGENT_APPROVAL_EVENTS[run_id] = approval_event
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": request_id}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                with self.assertRaises(HTTPException) as caught:
+                    server.agent_approval(
+                        run_id,
+                        server.AgentApprovalRequest(request_id=request_id, decision="approve"),
+                    _loopback_request(),
+                    )
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertFalse(approval_event.is_set())
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
+    def test_agent_approval_reject_decision_signals_without_approving(self):
+        import threading
+        from unittest.mock import patch
+
+        run_id, request_id = "2" * 32, "3" * 32
+        approval_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS[run_id] = threading.Event()
+            server._AGENT_APPROVAL_EVENTS[run_id] = approval_event
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": request_id}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                response = server.agent_approval(
+                    run_id,
+                    server.AgentApprovalRequest(request_id=request_id, decision="reject"),
+                _loopback_request(),
+                )
+            self.assertEqual(response["status"], "rejected")
+            self.assertTrue(approval_event.is_set())
+            self.assertFalse(server._AGENT_APPROVAL_DECISIONS[run_id])
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
+    def test_agent_approval_rejects_non_loopback_clients(self):
+        import threading
+        from fastapi import HTTPException
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        run_id, request_id = "9" * 32, "8" * 32
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_CANCEL_EVENTS[run_id] = threading.Event()
+            server._AGENT_APPROVAL_EVENTS[run_id] = threading.Event()
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": request_id}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        remote = SimpleNamespace(
+            client=SimpleNamespace(host="10.0.0.9"),
+            headers={},
+        )
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                with self.assertRaises(HTTPException) as caught:
+                    server.agent_approval(
+                        run_id,
+                        server.AgentApprovalRequest(request_id=request_id, decision="approve"),
+                        remote,
+                    )
+            self.assertEqual(caught.exception.status_code, 403)
+            self.assertFalse(server._AGENT_APPROVAL_EVENTS[run_id].is_set())
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
+
+    def test_agent_approval_rejects_stale_request_id(self):
+        import threading
+        from fastapi import HTTPException
+        from unittest.mock import patch
+
+        run_id = "c" * 32
+        approval_event = threading.Event()
+        with server._AGENT_CANCEL_LOCK:
+            server._AGENT_APPROVAL_EVENTS[run_id] = approval_event
+            server._AGENT_CANCEL_EVENTS[run_id] = threading.Event()
+            server._AGENT_PENDING_ACTIONS[run_id] = {"request_id": "d" * 32}
+            server._AGENT_APPROVAL_DECISIONS[run_id] = None
+        try:
+            with patch("server.read_run", return_value={"status": "running"}):
+                with self.assertRaises(HTTPException) as caught:
+                    server.agent_approval(
+                        run_id,
+                        server.AgentApprovalRequest(request_id="e" * 32, decision="approve"),
+                    _loopback_request(),
+                    )
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertFalse(approval_event.is_set())
+        finally:
+            with server._AGENT_CANCEL_LOCK:
+                server._AGENT_APPROVAL_EVENTS.pop(run_id, None)
+                server._AGENT_CANCEL_EVENTS.pop(run_id, None)
+                server._AGENT_PENDING_ACTIONS.pop(run_id, None)
+                server._AGENT_APPROVAL_DECISIONS.pop(run_id, None)
 
     def test_agent_cancel_endpoint_is_registered(self):
         routes = [

@@ -69,6 +69,15 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
                   </button>
                   <button id="danger" type="button">Delete account</button>
                   <p id="result">Waiting</p>
+                  <form id="public-form" action="https://example.com/" method="GET">
+                    <label for="public-name">Name</label>
+                    <input id="public-name" name="name" type="text">
+                    <button id="send" type="submit">Send message</button>
+                  </form>
+                  <form id="payment-form" action="https://example.com/" method="POST">
+                    <input id="payment-field" name="card" type="text" autocomplete="cc-number" placeholder="Card number">
+                    <button id="payment-submit" type="submit">Continue</button>
+                  </form>
                   <p id="bottom">Bottom of fixture</p>
                 </body></html>"""
             )
@@ -149,6 +158,46 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
             )
             self.assertEqual(screenshot["mime_type"], "image/png")
             self.assertTrue(screenshot["base64"].startswith("iVBOR"))
+
+            form_details = backend.run_browser_coroutine(
+                backend.inspect_form_submit(session_id, "#send"), timeout=20
+            )
+            self.assertEqual(form_details["method"], "GET")
+            self.assertEqual(form_details["action_url"], "https://example.com/")
+            with self.assertRaises(HTTPException) as submit_error:
+                backend.run_browser_coroutine(
+                    backend.submit_form_interactive(session_id, "#send", confirmed=False),
+                    timeout=20,
+                )
+            self.assertEqual(submit_error.exception.status_code, 409)
+
+            with self.assertRaises(HTTPException) as payment_error:
+                backend.run_browser_coroutine(
+                    backend.inspect_form_submit(session_id, "#payment-submit"),
+                    timeout=20,
+                )
+            self.assertEqual(payment_error.exception.status_code, 403)
+
+            changed_details = dict(form_details)
+            changed_details["action_url"] = "https://example.org/"
+            with self.assertRaises(HTTPException) as changed_error:
+                backend.run_browser_coroutine(
+                    backend.submit_form_interactive(
+                        session_id, "#send", confirmed=True,
+                        expected_details=changed_details,
+                    ),
+                    timeout=20,
+                )
+            self.assertEqual(changed_error.exception.status_code, 409)
+
+            submitted = backend.run_browser_coroutine(
+                backend.submit_form_interactive(
+                    session_id, "#send", confirmed=True,
+                    expected_details=form_details,
+                ),
+                timeout=60,
+            )
+            self.assertIn("example.com", submitted["url"])
 
         finally:
             closed = backend.run_browser_coroutine(

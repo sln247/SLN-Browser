@@ -244,6 +244,86 @@ class HybridPlannerTests(unittest.TestCase):
         tool_names = [tool["name"] for tool in post.call_args.kwargs["json"]["tools"]]
         self.assertNotIn("fill_field", tool_names)
 
+    def test_form_submit_tool_requires_callback_and_is_not_available_by_default(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", return_value=api_response([])) as post:
+                agent_hybrid.run_hybrid_agent(
+                    "research", lambda q, n: [], lambda url: {}
+                )
+        tool_names = [tool["name"] for tool in post.call_args.kwargs["json"]["tools"]]
+        self.assertNotIn("request_form_submit", tool_names)
+
+    def test_form_submit_tool_waits_for_approval_callback_result(self):
+        session_id = "9" * 32
+        open_call = {
+            "type": "function_call", "name": "open_page",
+            "call_id": "call_open_form", "arguments": '{"url":"https://example.com"}',
+        }
+        submit_call = {
+            "type": "function_call", "name": "request_form_submit",
+            "call_id": "call_submit_form",
+            "arguments": '{"session_id":"' + session_id + '","selector":"#send"}',
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "Form approved and submitted"}],
+        }
+        page = {
+            "session_id": session_id, "url": "https://example.com",
+            "title": "Example", "text": "Submitted", "links": [],
+            "fields": [],
+        }
+        open_fn = Mock(return_value=page)
+        submit_fn = Mock(return_value={"approved": True, "page": page})
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([open_call]), api_response([submit_call]), api_response([final])
+            ]) as post:
+                result = agent_hybrid.run_hybrid_agent(
+                    "https://example.com-এর contact form পূরণ করে submit করো",
+                    lambda q, n: [],
+                    open_fn,
+                    form_submit_fn=submit_fn,
+                )
+        submit_fn.assert_called_once_with(session_id, "#send")
+        tool_names = [tool["name"] for tool in post.call_args_list[0].kwargs["json"]["tools"]]
+        self.assertIn("request_form_submit", tool_names)
+        self.assertEqual(result["steps"][-1]["action"], "ai_form_submit")
+        self.assertEqual(result["steps"][-1]["status"], "completed")
+
+    def test_form_submit_tool_records_rejected_approval_without_submitting(self):
+        session_id = "8" * 32
+        open_call = {
+            "type": "function_call", "name": "open_page",
+            "call_id": "call_open_reject", "arguments": '{"url":"https://example.com"}',
+        }
+        submit_call = {
+            "type": "function_call", "name": "request_form_submit",
+            "call_id": "call_reject_form",
+            "arguments": '{"session_id":"' + session_id + '","selector":"#send"}',
+        }
+        final = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "Submission cancelled"}],
+        }
+        page = {
+            "session_id": session_id, "url": "https://example.com",
+            "title": "Example", "text": "Contact form", "links": [],
+        }
+        submit_fn = Mock(return_value={"approved": False, "reason": "User rejected"})
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}, clear=True):
+            with patch.object(agent_hybrid.requests, "post", side_effect=[
+                api_response([open_call]), api_response([submit_call]), api_response([final])
+            ]):
+                result = agent_hybrid.run_hybrid_agent(
+                    "Submit this form only after asking me",
+                    lambda q, n: [],
+                    Mock(return_value=page),
+                    form_submit_fn=submit_fn,
+                )
+        submit_fn.assert_called_once_with(session_id, "#send")
+        self.assertEqual(result["steps"][-1]["status"], "skipped")
+
     def test_model_can_scroll_interactive_page_for_lazy_loaded_content(self):
         session_id = "d" * 32
         open_call = {

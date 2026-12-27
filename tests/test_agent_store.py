@@ -41,6 +41,23 @@ class AgentStoreTests(unittest.TestCase):
         self.assertTrue(record["result"]["progress"])
         self.assertEqual(record["result"]["steps"][0]["action"], "search")
 
+    def test_pending_approval_is_persisted_with_live_progress(self):
+        run_id = agent_store.create_run("Submit a public contact form")
+        pending = {
+            "request_id": "a" * 32,
+            "action_url": "https://example.com/contact/send",
+            "method": "POST",
+            "submit_label": "Send message",
+        }
+        agent_store.update_run_progress(
+            run_id,
+            [{"action": "approval_required", "status": "running", "detail": "Waiting"}],
+            pending_confirmation=pending,
+        )
+        record = agent_store.read_run(run_id)
+        self.assertEqual(record["status"], "running")
+        self.assertEqual(record["result"]["pending_confirmation"], pending)
+
     def test_progress_is_bounded_to_recent_steps(self):
         run_id = agent_store.create_run("Research a topic")
         steps = [
