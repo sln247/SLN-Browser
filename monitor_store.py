@@ -16,6 +16,7 @@ _DB_PATH = Path(os.environ.get("SLN_AGENT_DB", "sln_agent.sqlite3"))
 _LOCK = threading.RLock()
 _MAX_EVENTS_PER_MONITOR = 20
 _MAX_SNAPSHOT_ITEMS = 10
+_MAX_ACTIVE_MONITORS = 20
 _LEASE_MINUTES = 10
 
 
@@ -105,17 +106,27 @@ def _decode_monitor(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
 
 
 def create_monitor(query: str, interval_minutes: int) -> dict[str, Any]:
+    normalized_query = query.strip()
+    if not 3 <= len(normalized_query) <= 300:
+        raise ValueError("Monitor query must contain 3 to 300 characters.")
+    if not 15 <= int(interval_minutes) <= 10080:
+        raise ValueError("Monitor interval must be between 15 minutes and 7 days.")
     _initialize()
     monitor_id = uuid.uuid4().hex
     now = _iso()
     with _LOCK, _connect() as db:
+        active_count = db.execute(
+            "SELECT COUNT(*) FROM web_monitors WHERE status='active'"
+        ).fetchone()[0]
+        if active_count >= _MAX_ACTIVE_MONITORS:
+            raise ValueError("At most 20 active monitors are allowed.")
         db.execute(
             """
             INSERT INTO web_monitors(
                 id, query, interval_minutes, status, created_at, updated_at, next_run_at
             ) VALUES(?,?,?,?,?,?,?)
             """,
-            (monitor_id, query.strip()[:500], interval_minutes, "active", now, now, now),
+            (monitor_id, normalized_query, interval_minutes, "active", now, now, now),
         )
         row = db.execute("SELECT * FROM web_monitors WHERE id=?", (monitor_id,)).fetchone()
     return _decode_monitor(row)
