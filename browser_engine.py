@@ -34,9 +34,15 @@ SENSITIVE_AUTOCOMPLETE_VALUES = {
 _sessions: dict[str, "BrowserSession"] = {}
 
 
-def _validate_form_submission_safety(form: BeautifulSoup, action: str) -> None:
+def _validate_form_submission_safety(
+    form: BeautifulSoup,
+    action: str,
+    submitted_field_names: list[str],
+) -> None:
     """Reject authentication, payment and other high-risk forms before any request."""
-    description = [form.get_text(" ", strip=True), action]
+    description = [form.get_text(" ", strip=True), action, *submitted_field_names]
+    if any(SENSITIVE_FORM_FIELD_WORDS.search(name) for name in submitted_field_names):
+        raise HTTPException(403, "সংবেদনশীল তথ্য চাওয়া form জমা দেওয়া যাবে না।")
     for node in form.select("input, textarea, select"):
         field_type = str(node.get("type", "")).strip().lower()
         autocomplete = str(node.get("autocomplete", "")).strip().lower()
@@ -214,7 +220,7 @@ class BrowserSession:
         method = (form.get("method") or "get").lower()
         if method not in {"get", "post"}:
             raise HTTPException(400, "এই form method সমর্থিত নয়।")
-        _validate_form_submission_safety(form, action)
+        _validate_form_submission_safety(form, action, list(fields))
         data = {}
         for node in form.select("input, textarea, select"):
             name = node.get("name")
