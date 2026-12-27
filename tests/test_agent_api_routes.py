@@ -380,6 +380,12 @@ class AgentRouteTests(unittest.TestCase):
                 server.agent_cancel("e" * 32)
         self.assertEqual(caught.exception.status_code, 409)
 
+    def test_startup_registers_interrupted_run_recovery(self):
+        self.assertIn(
+            server.recover_interrupted_agent_runs,
+            server.app.router.on_startup,
+        )
+
     def test_history_endpoints_are_registered(self):
         paths = {
             route.path for route in server.app.routes
