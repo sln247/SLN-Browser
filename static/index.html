@@ -781,11 +781,11 @@
         if (datasetOption) {
           datasetOption.disabled = !interactive || !interactive.available;
           datasetOption.textContent = interactive && interactive.available
-            ? "SLN Interactive · CDP configured"
+            ? (interactive.name || "SLN Interactive · CDP") + " configured"
             : "SLN Interactive · CDP connection not configured";
         }
         option.textContent = interactive && interactive.available
-          ? "SLN Interactive · CDP configured"
+          ? (interactive.name || "SLN Interactive · CDP") + " configured"
           : "SLN Interactive · CDP connection not configured";
       } catch {
         option.disabled = true;
