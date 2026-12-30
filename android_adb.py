@@ -178,54 +178,59 @@ def pair_and_connect_android_chrome(
     _run_adb(["pair", pairing_target], input_text=pairing_code + "\n", timeout=PAIR_TIMEOUT_SECONDS)
     _run_adb(["connect", connect_target], timeout=PAIR_TIMEOUT_SECONDS)
 
-    devices = _run_adb(["devices", "-l"], timeout=5)
-    serials = _connected_device_serials(devices.stdout)
-    if connect_target not in serials:
-        raise HTTPException(409, "Pairing হয়েছে, কিন্তু নির্দিষ্ট Android device ADB-তে authorized নয়।")
+    try:
+        devices = _run_adb(["devices", "-l"], timeout=5)
+        serials = _connected_device_serials(devices.stdout)
+        if connect_target not in serials:
+            raise HTTPException(409, "Pairing হয়েছে, কিন্তু নির্দিষ্ট Android device ADB-তে authorized নয়।")
 
-    package = _run_adb(
-        ["-s", connect_target, "shell", "pm", "path", "com.android.chrome"],
-        timeout=5,
-    )
-    if "package:" not in package.stdout:
-        raise HTTPException(409, "Android device-এ Google Chrome Stable পাওয়া যায়নি।")
-    _run_adb(
-        ["-s", connect_target, "shell", "monkey", "-p", "com.android.chrome", "1"],
-        timeout=8,
-    )
-    _run_adb(
-        ["-s", connect_target, "forward", "--remove", f"tcp:{CDP_LOCAL_PORT}"],
-        timeout=5,
-        required=False,
-    )
-    _run_adb(
-        ["-s", connect_target, "forward", f"tcp:{CDP_LOCAL_PORT}", CHROME_SOCKET],
-        timeout=8,
-    )
+        package = _run_adb(
+            ["-s", connect_target, "shell", "pm", "path", "com.android.chrome"],
+            timeout=5,
+        )
+        if "package:" not in package.stdout:
+            raise HTTPException(409, "Android device-এ Google Chrome Stable পাওয়া যায়নি।")
+        _run_adb(
+            ["-s", connect_target, "shell", "monkey", "-p", "com.android.chrome", "1"],
+            timeout=8,
+        )
+        _run_adb(
+            ["-s", connect_target, "forward", "--remove", f"tcp:{CDP_LOCAL_PORT}"],
+            timeout=5,
+            required=False,
+        )
+        _run_adb(
+            ["-s", connect_target, "forward", f"tcp:{CDP_LOCAL_PORT}", CHROME_SOCKET],
+            timeout=8,
+        )
 
-    deadline = time.monotonic() + 8
-    while time.monotonic() < deadline:
-        if _probe_chrome_cdp():
-            os.environ["SLN_BROWSER_CDP_ENDPOINT"] = CDP_ENDPOINT
-            _managed_cdp_endpoint = not bool(configured_endpoint)
-            _connected_target = connect_target
-            return {
-                "connected": True,
-                "chrome_debugging": True,
-                "engine": "playwright_cdp",
-                "reason": "Android Chrome CDP সংযোগ যাচাই সফল হয়েছে।",
-            }
-        time.sleep(0.25)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if _probe_chrome_cdp():
+                os.environ["SLN_BROWSER_CDP_ENDPOINT"] = CDP_ENDPOINT
+                _managed_cdp_endpoint = not bool(configured_endpoint)
+                _connected_target = connect_target
+                return {
+                    "connected": True,
+                    "chrome_debugging": True,
+                    "engine": "playwright_cdp",
+                    "reason": "Android Chrome CDP সংযোগ যাচাই সফল হয়েছে।",
+                }
+            time.sleep(0.25)
 
-    _run_adb(
-        ["-s", connect_target, "forward", "--remove", f"tcp:{CDP_LOCAL_PORT}"],
-        timeout=5,
-        required=False,
-    )
-    raise HTTPException(
-        503,
-        "ADB device connected, কিন্তু Chrome DevTools endpoint পাওয়া যায়নি। Chrome খুলে Wireless Debugging সক্রিয় আছে কি না পরীক্ষা করুন।",
-    )
+        raise HTTPException(
+            503,
+            "ADB device connected, কিন্তু Chrome DevTools endpoint পাওয়া যায়নি। Chrome খুলে Wireless Debugging সক্রিয় আছে কি না পরীক্ষা করুন।",
+        )
+    except HTTPException:
+        _run_adb(
+            ["-s", connect_target, "forward", "--remove", f"tcp:{CDP_LOCAL_PORT}"],
+            timeout=5,
+            required=False,
+        )
+        _run_adb(["disconnect", connect_target], timeout=5, required=False)
+        raise
+
 
 
 def disconnect_android_chrome() -> dict[str, Any]:
