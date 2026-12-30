@@ -88,7 +88,7 @@ class InteractiveBrowserUiTests(unittest.TestCase):
         self.assertIn('/api/browser/interactive/screenshot', html)
         self.assertIn('/api/browser/interactive/session/', html)
         self.assertIn('browser_engine:useInteractive ? "playwright_cdp" : "local"', html)
-        self.assertIn('SLN Interactive · CDP configured', html)
+        self.assertIn('interactive.name || "SLN Interactive · CDP"', html)
         self.assertIn('window.confirm(error.message', html)
 
 
