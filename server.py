@@ -879,11 +879,32 @@ class AndroidAdbPairRequest(BaseModel):
 
 
 def require_loopback_browser_client(request: Request) -> None:
-    """Interactive browser control is restricted to direct localhost clients."""
+    """Require a direct loopback client and reject cross-origin browser requests."""
     client_host = request.client.host if request.client else ""
     forwarded = request.headers.get("x-forwarded-for") or request.headers.get("forwarded")
     if client_host not in {"127.0.0.1", "::1"} or forwarded:
         raise HTTPException(403, "নিরাপত্তার কারণে interactive browser control শুধু সরাসরি localhost থেকে ব্যবহার করা যাবে।")
+
+    origin = request.headers.get("origin", "").strip()
+    if origin:
+        parts = urlsplit(origin)
+        host_header = request.headers.get("host", "").strip().lower()
+        if (
+            parts.scheme not in {"http", "https"}
+            or (parts.hostname or "").lower() not in {"127.0.0.1", "::1", "localhost"}
+            or not parts.netloc
+            or parts.netloc.lower() != host_header
+            or parts.username
+            or parts.password
+            or parts.path not in {"", "/"}
+            or parts.query
+            or parts.fragment
+        ):
+            raise HTTPException(403, "Cross-origin browser control request নিরাপত্তার কারণে বন্ধ।")
+
+    fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+    if fetch_site and fetch_site not in {"same-origin", "none"}:
+        raise HTTPException(403, "Cross-site browser control request নিরাপত্তার কারণে বন্ধ।")
 
 
 @app.get("/api/browser/capabilities")
