@@ -47,6 +47,7 @@ MAX_LINKS = 60
 MAX_FIELDS = 30
 _sessions: dict[str, "NativeCDPSession"] = {}
 _sessions_lock = threading.RLock()
+_pending_sessions = 0
 
 
 def _endpoint_http_url() -> str:
@@ -379,6 +380,10 @@ def _get_session(session_id: str) -> NativeCDPSession:
             raise HTTPException(404, "Interactive browser session পাওয়া যায়নি বা মেয়াদ শেষ।")
         if time.monotonic() - session.last_used > SESSION_TTL_SECONDS:
             _sessions.pop(session_id, None)
+            try:
+                session.connection.send("Target.closeTarget", {"targetId": session.target_id}, timeout=2)
+            except Exception:
+                pass
             session.connection.close()
             raise HTTPException(404, "Interactive browser session-এর মেয়াদ শেষ।")
         return session
@@ -399,6 +404,7 @@ def _navigate(session: NativeCDPSession, url: str) -> dict[str, Any]:
 
 
 def create_interactive_session(url: str) -> dict[str, Any]:
+    global _pending_sessions
     safe_url = validate_public_url(url)
     status = native_cdp_status()
     if not status["available"]:
@@ -410,13 +416,20 @@ def create_interactive_session(url: str) -> dict[str, Any]:
         ]
         for session_id in expired:
             old = _sessions.pop(session_id)
+            try:
+                old.connection.send("Target.closeTarget", {"targetId": old.target_id}, timeout=2)
+            except Exception:
+                pass
             old.connection.close()
-        if len(_sessions) >= MAX_SESSIONS:
+        if len(_sessions) + _pending_sessions >= MAX_SESSIONS:
             raise HTTPException(429, "একসঙ্গে সর্বোচ্চ ৪টি interactive browser session চালানো যাবে।")
+        _pending_sessions += 1
 
-    connection = _connect()
+    connection: CDPConnection | None = None
     target_id = ""
+    session: NativeCDPSession | None = None
     try:
+        connection = _connect()
         created = connection.send("Target.createTarget", {"url": "about:blank"})
         target_id = str(created.get("targetId", ""))
         if not target_id:
@@ -438,19 +451,21 @@ def create_interactive_session(url: str) -> dict[str, Any]:
         session = NativeCDPSession(uuid.uuid4().hex, target_id, cdp_session_id, connection)
         with _sessions_lock:
             _sessions[session.id] = session
-        try:
-            return _navigate(session, safe_url)
-        except Exception:
-            close_interactive_session(session.id)
-            raise
+        return _navigate(session, safe_url)
     except Exception:
-        if target_id:
-            try:
-                connection.send("Target.closeTarget", {"targetId": target_id}, timeout=3)
-            except Exception:
-                pass
-        connection.close()
+        if session is not None:
+            close_interactive_session(session.id)
+        elif connection is not None:
+            if target_id:
+                try:
+                    connection.send("Target.closeTarget", {"targetId": target_id}, timeout=2)
+                except Exception:
+                    pass
+            connection.close()
         raise
+    finally:
+        with _sessions_lock:
+            _pending_sessions = max(0, _pending_sessions - 1)
 
 
 def _metadata(session: NativeCDPSession, selector: str) -> dict[str, Any]:
@@ -618,12 +633,12 @@ def submit_form_interactive(
 ) -> dict[str, Any]:
     if not confirmed or not isinstance(expected_details, dict):
         raise HTTPException(409, "নির্দিষ্ট form destination ও method-এর ব্যবহারকারী অনুমোদন প্রয়োজন।")
-    current_details = inspect_form_submit(session_id, selector)
-    for key in ("page_url", "action_url", "method", "submit_label"):
-        if current_details.get(key) != expected_details.get(key):
-            raise HTTPException(409, "Approval-এর পর form destination বা submit control বদলে গেছে; form submit করা হয়নি।")
     session = _get_session(session_id)
     with session.lock:
+        current_details = inspect_form_submit(session_id, selector)
+        for key in ("page_url", "action_url", "method", "submit_label"):
+            if current_details.get(key) != expected_details.get(key):
+                raise HTTPException(409, "Approval-এর পর form destination বা submit control বদলে গেছে; form submit করা হয়নি।")
         _evaluate(
             session,
             "(() => { const el=document.querySelector(" + json.dumps(selector) + "); if(!el) throw new Error('not found'); el.click(); return true; })()",
@@ -632,17 +647,21 @@ def submit_form_interactive(
         return _snapshot(session)
 
 
-def close_interactive_session(session_id: str) -> bool:
-    with _sessions_lock:
-        session = _sessions.pop(session_id, None)
-    if session is None:
-        return False
+def _close_native_session(session: NativeCDPSession) -> None:
     with session.lock:
         try:
             session.connection.send("Target.closeTarget", {"targetId": session.target_id}, timeout=3)
         except Exception:
             pass
         session.connection.close()
+
+
+def close_interactive_session(session_id: str) -> bool:
+    with _sessions_lock:
+        session = _sessions.pop(session_id, None)
+    if session is None:
+        return False
+    _close_native_session(session)
     return True
 
 
@@ -651,9 +670,4 @@ def shutdown_interactive_browser() -> None:
         sessions = list(_sessions.values())
         _sessions.clear()
     for session in sessions:
-        with session.lock:
-            try:
-                session.connection.send("Target.closeTarget", {"targetId": session.target_id}, timeout=3)
-            except Exception:
-                pass
-            session.connection.close()
+        _close_native_session(session)
