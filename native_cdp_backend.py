@@ -545,7 +545,7 @@ def fill_interactive(
         expression = (
             "(() => { const el=document.querySelector(" + json.dumps(safe_selector) + "); if(!el) throw new Error('not found'); "
             "el.focus(); const value=" + json.dumps(text) + "; "
-            "if (el.isContentEditable) { el.textContent=value; } "
+            "if (el.isContentEditable || (el.getAttribute('role')==='textbox' && !('value' in el))) { el.textContent=value; } "
             "else { const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype; "
             "const setter=Object.getOwnPropertyDescriptor(proto,'value').set; setter.call(el,value); } "
             "el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); return true; })()"
