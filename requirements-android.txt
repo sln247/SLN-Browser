@@ -1,0 +1,3 @@
+# Optional Termux/Android direct Chrome DevTools Protocol client.
+# Pure-Python WebSocket transport; does not install Playwright or browser binaries.
+websocket-client>=1.8,<2
