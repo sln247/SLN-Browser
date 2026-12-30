@@ -220,7 +220,7 @@
       <small id="browserEngineStatus" style="display:block;color:var(--muted);line-height:1.5;margin:7px 2px">Interactive browser-এর server-side সংযোগ পরীক্ষা করা হচ্ছে…</small>
       <details id="browserAndroidAdb" style="margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#0d1725">
         <summary style="cursor:pointer;color:#8be8ca;font-weight:700">Android Chrome সংযোগ (Wireless ADB)</summary>
-        <p style="font-size:12px;color:var(--muted);line-height:1.6">Android-এর Developer options থেকে Wireless debugging চালু করে Pair device with pairing code খুলুন। একই স্ক্রিনে দেখানো IP, pairing port, ৬ সংখ্যার code এবং মূল Wireless debugging screen-এর connection port দিন। SLN শুধু আপনার ফোনের private/local IP গ্রহণ করবে।</p>
+        <p style="font-size:12px;color:var(--muted);line-height:1.6">Android-এর Developer options থেকে Wireless debugging চালু করে Pair device with pairing code খুলুন। একই স্ক্রিনে দেখানো IP, pairing port, ৬ সংখ্যার code এবং মূল Wireless debugging screen-এর connection port দিন। Chrome CDP socket না এলে chrome://flags/#enable-command-line-on-non-rooted-devices চালু করে Chrome restart করুন। SLN শুধু আপনার ফোনের private/local IP গ্রহণ করবে।</p>
         <label for="browserAdbHost">Android-এর IP address</label>
         <input id="browserAdbHost" inputmode="decimal" maxlength="15" placeholder="192.168.1.20">
         <label for="browserAdbPairPort">Pairing port</label>
