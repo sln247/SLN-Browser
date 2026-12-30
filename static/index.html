@@ -218,6 +218,24 @@
         <option value="playwright_cdp" disabled>SLN Interactive · Playwright/CDP (সংযোগ নেই)</option>
       </select>
       <small id="browserEngineStatus" style="display:block;color:var(--muted);line-height:1.5;margin:7px 2px">Interactive browser-এর server-side সংযোগ পরীক্ষা করা হচ্ছে…</small>
+      <details id="browserAndroidAdb" style="margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#0d1725">
+        <summary style="cursor:pointer;color:#8be8ca;font-weight:700">Android Chrome সংযোগ (Wireless ADB)</summary>
+        <p style="font-size:12px;color:var(--muted);line-height:1.6">Android-এর Developer options থেকে Wireless debugging চালু করে Pair device with pairing code খুলুন। একই স্ক্রিনে দেখানো IP, pairing port, ৬ সংখ্যার code এবং মূল Wireless debugging screen-এর connection port দিন। SLN শুধু আপনার ফোনের private/local IP গ্রহণ করবে।</p>
+        <label for="browserAdbHost">Android-এর IP address</label>
+        <input id="browserAdbHost" inputmode="decimal" maxlength="15" placeholder="192.168.1.20">
+        <label for="browserAdbPairPort">Pairing port</label>
+        <input id="browserAdbPairPort" type="number" min="1" max="65535" inputmode="numeric" placeholder="Pairing screen-এর port">
+        <label for="browserAdbCode">৬ সংখ্যার pairing code</label>
+        <input id="browserAdbCode" type="password" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••">
+        <label for="browserAdbConnectPort">Wireless debugging connection port</label>
+        <input id="browserAdbConnectPort" type="number" min="1" max="65535" inputmode="numeric" placeholder="Wireless debugging screen-এর port">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button id="browserAdbConnectButton" type="button">Pair ও Chrome Connect</button>
+          <button id="browserAdbDisconnectButton" type="button" disabled>Disconnect</button>
+          <button id="browserAdbRefreshButton" type="button">Status Refresh</button>
+        </div>
+        <p id="browserAdbStatus" role="status" aria-live="polite" style="font-size:12px;color:var(--muted);line-height:1.6">ADB status পরীক্ষা করা হচ্ছে…</p>
+      </details>
       <form id="browserForm" style="box-shadow:none;margin:0">
         <input id="browserUrl" type="url" placeholder="https://example.com" required>
         <button id="browserOpen" type="submit">ওপেন</button>
@@ -448,6 +466,87 @@
       }
     }
     loadBrowserCapabilities();
+
+    const browserAdbStatus = document.getElementById("browserAdbStatus");
+    const browserAdbConnectButton = document.getElementById("browserAdbConnectButton");
+    const browserAdbDisconnectButton = document.getElementById("browserAdbDisconnectButton");
+
+    async function browserAdbApi(path, options = {}) {
+      const response = await fetch(path, {
+        ...options,
+        headers: {"Content-Type":"application/json", ...(options.headers || {})},
+        cache:"no-store"
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(data.detail || "Android ADB request ব্যর্থ হয়েছে।");
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    async function refreshBrowserAdbStatus() {
+      try {
+        const data = await browserAdbApi("/api/browser/android-adb/status");
+        browserAdbStatus.textContent = data.reason || "ADB status পাওয়া গেছে।";
+        browserAdbDisconnectButton.disabled = !data.chrome_debugging;
+        if (data.chrome_debugging) {
+          await loadBrowserCapabilities();
+          await loadAgentBrowserCapabilities();
+        }
+      } catch (error) {
+        browserAdbStatus.textContent = error.message;
+        browserAdbDisconnectButton.disabled = true;
+      }
+    }
+
+    document.getElementById("browserAdbRefreshButton").addEventListener("click", refreshBrowserAdbStatus);
+
+    browserAdbConnectButton.addEventListener("click", async () => {
+      const payload = {
+        host:document.getElementById("browserAdbHost").value.trim(),
+        pairing_port:Number(document.getElementById("browserAdbPairPort").value),
+        pairing_code:document.getElementById("browserAdbCode").value.trim(),
+        connect_port:Number(document.getElementById("browserAdbConnectPort").value)
+      };
+      browserAdbConnectButton.disabled = true;
+      browserAdbStatus.textContent = "ADB pairing ও Chrome CDP connection হচ্ছে…";
+      try {
+        const data = await browserAdbApi("/api/browser/android-adb/connect", {
+          method:"POST",
+          body:JSON.stringify(payload)
+        });
+        document.getElementById("browserAdbCode").value = "";
+        browserAdbStatus.textContent = data.reason + (data.interactive_engine?.available
+          ? " SLN Interactive এখন প্রস্তুত।"
+          : " ADB forward হয়েছে, তবে Playwright/CDP package বা configuration অসম্পূর্ণ: " + (data.interactive_engine?.reason || ""));
+        browserAdbDisconnectButton.disabled = false;
+        await loadBrowserCapabilities();
+        await loadAgentBrowserCapabilities();
+      } catch (error) {
+        document.getElementById("browserAdbCode").value = "";
+        browserAdbStatus.textContent = error.message;
+      } finally {
+        browserAdbConnectButton.disabled = false;
+      }
+    });
+
+    browserAdbDisconnectButton.addEventListener("click", async () => {
+      browserAdbDisconnectButton.disabled = true;
+      browserAdbStatus.textContent = "ADB forward বন্ধ করা হচ্ছে…";
+      try {
+        const data = await browserAdbApi("/api/browser/android-adb/disconnect", {method:"POST",body:"{}"});
+        browserAdbStatus.textContent = data.reason;
+        await loadBrowserCapabilities();
+        await loadAgentBrowserCapabilities();
+      } catch (error) {
+        browserAdbStatus.textContent = error.message;
+        browserAdbDisconnectButton.disabled = false;
+      }
+    });
+
+    refreshBrowserAdbStatus();
 
     async function showBrowserPage(data) {
       browserSessionId = data.session_id;
