@@ -100,13 +100,13 @@ class LiveChromiumCdpSmokeTests(unittest.TestCase):
                     backend.fill_interactive(session_id, "#secret", "not-allowed"),
                     timeout=20,
                 )
-            self.assertEqual(password_error.exception.status_code, 409)
+            self.assertEqual(password_error.exception.status_code, 403)
             with self.assertRaises(HTTPException) as card_error:
                 backend.run_browser_coroutine(
                     backend.fill_interactive(session_id, "#card", "test value"),
                     timeout=20,
                 )
-            self.assertEqual(card_error.exception.status_code, 409)
+            self.assertEqual(card_error.exception.status_code, 403)
 
             backend.run_browser_coroutine(
                 backend.fill_interactive(session_id, "#query", "SLN Browser smoke"),
