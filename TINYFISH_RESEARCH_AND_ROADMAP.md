@@ -77,8 +77,8 @@ The license labels above are repository-level metadata, not legal advice. Before
 
 Playwright documents experimental Android automation through ADB, with Chrome 105+ and a Chrome flag enabled. This is a possible path to controlling Android Chrome, but it is not the same as installing a normal desktop Chromium browser inside Termux. It must be proven on the actual target device before being offered as a supported engine.
 
-Playwright Python's official CDP connection method is documented at https://playwright.dev/python/docs/api/class-browsertype#browser-type-connect-over-cdp. The Python package currently publishes version 1.66.1; the optional dependency is pinned to that reviewed release.  
-Reference: https://playwright.dev/docs/api/class-android
+Playwright Python's official CDP connection method is documented at https://playwright.dev/python/docs/api/class-browsertype#browser-type-connect-over-cdp. Its official host system requirements list Windows, macOS and supported Linux distributions, not Android/Termux. For that reason the ADB path selects SLN's own direct CDP WebSocket client rather than assuming Playwright Python runs on Android.  
+References: https://playwright.dev/python/docs/intro and https://playwright.dev/docs/api/class-android
 
 ## 4. SLN Browser current audited baseline
 
@@ -134,7 +134,8 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 - Added bounded sessions, per-request public-URL checks, timeouts, text/screenshot limits, localhost-only control routes, and explicit confirmation for likely mutating controls.
 - Hardened the configured Chromium CDP endpoint: only loopback HTTP/WebSocket endpoints (localhost, 127.0.0.1 or ::1) are accepted; remote hosts, non-loopback addresses, embedded credentials, unsupported schemes and invalid ports are rejected before Playwright starts. This supports local ADB port forwarding without exposing a remote browser-control endpoint.
 - Added a dedicated GitHub Actions browser-smoke job that launches headless Linux Chromium with CDP and exercises real navigation, typing, click, scroll, screenshot, mutation confirmation and session cleanup. Android Chrome/Termux ADB integration remains unverified.
-- Added an optional Termux Wireless ADB bridge for Android Chrome: localhost-only pairing/status/connect/disconnect APIs and Browser workspace controls, private IPv4 target validation, pairing code passed only through subprocess stdin, bounded ADB commands, Chrome launch, fixed CDP port forwarding and `/json/version` verification. This is an experimental integration; real-device validation is still required.
+- Added an optional Termux Wireless ADB bridge for Android Chrome: localhost-only pairing/status/connect/disconnect APIs and Browser workspace controls, private IPv4 target validation, pairing code passed only through subprocess stdin, bounded ADB commands, Chrome launch, fixed CDP port forwarding and `/json/version` verification.
+- Added a lightweight direct Native CDP client for the Android ADB path using the optional Apache-2.0 `websocket-client` dependency. It avoids Playwright Python's bundled Node runtime, creates isolated Chrome tabs, extracts DOM text/links/fields, navigates, clicks, fills non-sensitive text fields, scrolls and captures screenshots. CDP Fetch request interception applies the existing public-URL policy to page requests and redirects. Playwright remains the desktop backend. Native CDP is experimental until real Termux/Android device validation passes.
 - Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
 - Do not install browser binaries or heavyweight packages in the default Termux requirements.
 
