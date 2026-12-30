@@ -8,6 +8,7 @@ import unittest
 from fastapi import HTTPException
 
 import native_cdp_backend as backend
+from browser_backends import get_browser_backend
 
 
 @unittest.skipUnless(
@@ -26,7 +27,8 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
         backend.shutdown_interactive_browser()
 
     def test_native_cdp_navigation_interaction_screenshot_and_cleanup(self):
-        page = backend.create_interactive_session("https://example.com")
+        adapter = get_browser_backend("playwright_cdp")
+        page = adapter.open_page("https://example.com")
         session_id = page["session_id"]
         try:
             self.assertEqual(page["engine"], "playwright_cdp")
@@ -64,7 +66,7 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
             self.assertNotIn("#secret", selectors)
             self.assertNotIn("#payment-field", selectors)
 
-            backend.fill_interactive(session_id, "#query", "SLN native CDP")
+            adapter.fill_field(session_id, "#query", "SLN native CDP")
             self.assertEqual(
                 backend._evaluate(session, "document.querySelector('#query').value"),
                 "SLN native CDP",
@@ -80,7 +82,7 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
             self.assertEqual(mutation_error.exception.status_code, 409)
             backend.click_interactive(session_id, selector="#danger", confirmed=True)
 
-            backend.scroll_interactive(session_id, 1200)
+            adapter.scroll_page(session_id, 1200)
             self.assertGreater(
                 backend._evaluate(session, "window.scrollY"),
                 0,
@@ -89,29 +91,29 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
             self.assertEqual(screenshot["mime_type"], "image/png")
             self.assertTrue(screenshot["base64"].startswith("iVBOR"))
 
-            details = backend.inspect_form_submit(session_id, "#send")
+            details = adapter.inspect_form_submit(session_id, "#send")
             self.assertEqual(details["method"], "GET")
             self.assertEqual(details["action_url"], "https://example.com/")
             with self.assertRaises(HTTPException) as payment_error:
                 backend.inspect_form_submit(session_id, "#payment-submit")
             self.assertEqual(payment_error.exception.status_code, 403)
             with self.assertRaises(HTTPException) as approval_error:
-                backend.submit_form_interactive(session_id, "#send", confirmed=False)
+                adapter.submit_form(session_id, "#send", confirmed=False, expected_details={})
             self.assertEqual(approval_error.exception.status_code, 409)
             changed_details = dict(details)
             changed_details["action_url"] = "https://example.org/"
             with self.assertRaises(HTTPException) as changed_error:
-                backend.submit_form_interactive(
+                adapter.submit_form(
                     session_id, "#send", confirmed=True, expected_details=changed_details
                 )
             self.assertEqual(changed_error.exception.status_code, 409)
 
-            followed = backend.click_interactive(session_id, index=0)
+            followed = adapter.click_link(session_id, index=0)
             self.assertIn("example.com", followed["url"])
 
 
         finally:
-            self.assertTrue(backend.close_interactive_session(session_id))
+            self.assertTrue(adapter.close_session(session_id))
         self.assertNotIn(session_id, backend._sessions)
 
 
