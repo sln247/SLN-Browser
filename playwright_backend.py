@@ -644,9 +644,9 @@ async def submit_form_interactive(
     confirmed: bool = False,
     expected_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """Submit only after approval for the exact form destination/method/control."""
     if _native_cdp_enabled():
         return await _run_native_cdp("submit", session_id, selector, confirmed, expected_details)
-    """Submit only after approval for the exact form destination/method/control."""
     if not confirmed or not isinstance(expected_details, dict):
         raise HTTPException(409, "নির্দিষ্ট form destination ও method-এর ব্যবহারকারী অনুমোদন প্রয়োজন।")
     current_details = await inspect_form_submit(session_id, selector)
@@ -703,8 +703,8 @@ async def fill_interactive(
                     in_form: Boolean(el.closest('form'))
                 })"""
             )
-            if is_sensitive_field(metadata) and not confirmed:
-                raise HTTPException(409, "Authentication বা payment field-এ লেখা পাঠানো নিরাপত্তার কারণে বন্ধ।")
+            if is_sensitive_field(metadata):
+                raise HTTPException(403, "Authentication বা payment field-এ লেখা পাঠানো নিরাপত্তার কারণে বন্ধ।")
             await locator.fill(text, timeout=ACTION_TIMEOUT_MS)
         except HTTPException:
             raise
