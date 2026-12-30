@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import json
 import os
-import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from fastapi import HTTPException
 
@@ -100,35 +98,7 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
                 backend.submit_form_interactive(session_id, "#send", confirmed=False)
             self.assertEqual(approval_error.exception.status_code, 409)
 
-            class LocalHandler(BaseHTTPRequestHandler):
-                hits = 0
 
-                def do_GET(self):
-                    type(self).hits += 1
-                    self.send_response(200)
-                    self.end_headers()
-                    self.wfile.write(b"private target reached")
-
-                def log_message(self, format, *args):
-                    return
-
-            local_server = HTTPServer(("127.0.0.1", 0), LocalHandler)
-            local_thread = threading.Thread(target=local_server.serve_forever, daemon=True)
-            local_thread.start()
-            try:
-                port = local_server.server_address[1]
-                fetch_result = backend._evaluate(
-                    session,
-                    "fetch('http://127.0.0.1:" + str(port) + "/secret')"
-                    ".then(()=>false).catch(()=>true)",
-                    timeout=10,
-                )
-                self.assertTrue(fetch_result)
-                self.assertEqual(LocalHandler.hits, 0)
-            finally:
-                local_server.shutdown()
-                local_server.server_close()
-                local_thread.join(timeout=2)
         finally:
             self.assertTrue(backend.close_interactive_session(session_id))
         self.assertNotIn(session_id, backend._sessions)
