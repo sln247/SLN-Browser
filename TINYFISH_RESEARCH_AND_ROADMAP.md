@@ -134,7 +134,7 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 - Added bounded sessions, per-request public-URL checks, timeouts, text/screenshot limits, localhost-only control routes, and explicit confirmation for likely mutating controls.
 - Hardened the configured Chromium CDP endpoint: only loopback HTTP/WebSocket endpoints (localhost, 127.0.0.1 or ::1) are accepted; remote hosts, non-loopback addresses, embedded credentials, unsupported schemes and invalid ports are rejected before Playwright starts. This supports local ADB port forwarding without exposing a remote browser-control endpoint.
 - Added a dedicated GitHub Actions browser-smoke job that launches headless Linux Chromium with CDP and exercises real navigation, typing, click, scroll, screenshot, mutation confirmation and session cleanup. Android Chrome/Termux ADB integration remains unverified.
-- Investigate Android Chrome via ADB as a separate experimental backend.
+- Added an optional Termux Wireless ADB bridge for Android Chrome: localhost-only pairing/status/connect/disconnect APIs and Browser workspace controls, private IPv4 target validation, pairing code passed only through subprocess stdin, bounded ADB commands, Chrome launch, fixed CDP port forwarding and `/json/version` verification. This is an experimental integration; real-device validation is still required.
 - Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
 - Do not install browser binaries or heavyweight packages in the default Termux requirements.
 
