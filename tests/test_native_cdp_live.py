@@ -26,6 +26,77 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
     def tearDownClass(cls):
         backend.shutdown_interactive_browser()
 
+    def test_hybrid_ai_tool_loop_uses_native_cdp_and_validates_evidence(self):
+        import server
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self.payload
+
+        responses = [
+            FakeResponse({
+                "output": [{
+                    "type": "function_call",
+                    "name": "open_page",
+                    "call_id": "call-open",
+                    "arguments": json.dumps({"url": "https://example.com"}),
+                }]
+            }),
+            FakeResponse({
+                "output": [{
+                    "type": "function_call",
+                    "name": "submit_comparison",
+                    "call_id": "call-compare",
+                    "arguments": json.dumps({
+                        "fields": [{
+                            "name": "Page title",
+                            "values": [{
+                                "source_url": "https://example.com/",
+                                "value": "Example Domain",
+                                "evidence": "Example Domain",
+                            }],
+                        }]
+                    }),
+                }]
+            }),
+            FakeResponse({
+                "output": [{
+                    "type": "message",
+                    "content": [{
+                        "type": "output_text",
+                        "text": "The page title is Example Domain, verified from the page text.",
+                    }],
+                }]
+            }),
+        ]
+        payload = server.AgentPlanRequest(
+            task="Research the page title at https://example.com and provide evidence.",
+            browser_engine="playwright_cdp",
+        )
+        with patch("agent_hybrid.hybrid_ai_enabled", return_value=True), patch(
+            "agent_hybrid.selected_ai_provider", return_value="openai"
+        ), patch("agent_hybrid.provider_api_key", return_value="test-only-key"), patch(
+            "agent_hybrid.provider_model", return_value="mock-model"
+        ), patch("agent_hybrid.requests.post", side_effect=responses) as provider, patch(
+            "agent_ai.synthesize_findings", return_value=None
+        ):
+            result = server._agent_run_execute(payload)
+
+        self.assertEqual(result["agent_mode"], "hybrid_ai")
+        self.assertIn("Example Domain", result["answer"])
+        self.assertTrue(result["findings"])
+        self.assertTrue(result["structured_comparison"])
+        self.assertEqual(provider.call_count, 3)
+        actions = [step["action"] for step in result["steps"]]
+        self.assertIn("ai_open_page", actions)
+        self.assertIn("structured_comparison", actions)
+
     def test_rule_agent_executes_direct_url_through_native_browser_backend(self):
         import server
 
