@@ -47,6 +47,23 @@ class AndroidAdbBridgeTests(unittest.TestCase):
         self.assertFalse(status["chrome_debugging"])
         run.assert_not_called()
 
+    def test_status_selects_native_cdp_when_android_chrome_forward_is_ready(self):
+        devices = subprocess.CompletedProcess(
+            ["adb"], 0,
+            "List of devices attached\\n192.168.1.20:37124 device model:Phone\\n",
+            "",
+        )
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            android_adb, "_adb_executable", return_value="/usr/bin/adb"
+        ), patch.object(android_adb, "_run_adb", return_value=devices), patch.object(
+            android_adb, "_probe_chrome_cdp", return_value=True
+        ):
+            status = android_adb.android_adb_status()
+            self.assertEqual(os.environ["SLN_BROWSER_CDP_ENGINE"], "native")
+            self.assertEqual(os.environ["SLN_BROWSER_CDP_ENDPOINT"], android_adb.CDP_ENDPOINT)
+        self.assertTrue(status["chrome_debugging"])
+        self.assertEqual(status["connected_device_count"], 1)
+
     def test_connected_devices_parser_ignores_unauthorized_and_offline_devices(self):
         output = (
             "List of devices attached\n"
