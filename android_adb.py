@@ -23,7 +23,7 @@ PAIR_TIMEOUT_SECONDS = 20
 CDP_LOCAL_PORT = 9222
 CDP_ENDPOINT = f"http://127.0.0.1:{CDP_LOCAL_PORT}"
 CHROME_SOCKET = "localabstract:chrome_devtools_remote"
-PAIRING_CODE_RE = re.compile(r"^\d{6}$")
+PAIRING_CODE_RE = re.compile(r"^[0-9]{6}$")
 _managed_cdp_endpoint = False
 _connected_target: str | None = None
 
