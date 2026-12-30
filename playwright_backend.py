@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import base64
+import ipaddress
 import os
 import re
 import time
@@ -124,15 +125,58 @@ def stop_browser_loop() -> None:
         _browser_loop_thread = None
 
 
+def validate_cdp_endpoint(endpoint: str) -> str:
+    """Allow only a local Chromium CDP endpoint (including ADB loopback forwards).
+
+    The CDP endpoint grants browser-level control. It must never point to an
+    arbitrary remote host, and credentials embedded in URLs are not accepted.
+    """
+    value = endpoint.strip()
+    try:
+        parts = urlsplit(value)
+        host = (parts.hostname or "").rstrip(".").lower()
+        port = parts.port
+    except ValueError as exc:
+        raise HTTPException(503, "CDP endpoint-এর URL সঠিক নয়।") from exc
+
+    if parts.scheme not in {"http", "ws"} or not host:
+        raise HTTPException(503, "CDP endpoint-এ শুধু http:// বা ws:// loopback URL ব্যবহার করা যাবে।")
+    if parts.username or parts.password or parts.fragment:
+        raise HTTPException(503, "CDP endpoint-এ credentials বা URL fragment ব্যবহার করা যাবে না।")
+    if port is None or not 1 <= port <= 65535:
+        raise HTTPException(503, "CDP endpoint-এ বৈধ port দিতে হবে।")
+
+    is_loopback_host = host == "localhost"
+    if not is_loopback_host:
+        try:
+            is_loopback_host = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback_host = False
+    if not is_loopback_host:
+        raise HTTPException(503, "নিরাপত্তার কারণে CDP endpoint অবশ্যই localhost/loopback হতে হবে।")
+    return value
+
+
 def interactive_browser_status() -> dict[str, Any]:
     """Return capabilities without exposing the configured CDP endpoint."""
-    endpoint_configured = bool(os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip())
+    endpoint = os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip()
+    endpoint_configured = bool(endpoint)
+    endpoint_valid = False
+    endpoint_error = ""
+    if endpoint_configured:
+        try:
+            validate_cdp_endpoint(endpoint)
+            endpoint_valid = True
+        except HTTPException as exc:
+            endpoint_error = str(exc.detail)
     package_available = async_playwright is not None
-    available = endpoint_configured and package_available
+    available = endpoint_valid and package_available
     if not package_available:
         reason = "ঐচ্ছিক Playwright package ইনস্টল করা নেই।"
     elif not endpoint_configured:
         reason = "সার্ভারে SLN_BROWSER_CDP_ENDPOINT কনফিগার করা নেই।"
+    elif not endpoint_valid:
+        reason = endpoint_error
     else:
         reason = ""
     return {
@@ -233,6 +277,7 @@ async def _get_browser() -> Any:
         endpoint = os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip()
         if not endpoint:
             raise HTTPException(503, "Interactive browser চালু নেই: CDP endpoint কনফিগার করা হয়নি।")
+        endpoint = validate_cdp_endpoint(endpoint)
         if async_playwright is None:
             raise HTTPException(503, "Interactive browser চালু নেই: optional Playwright package ইনস্টল করা হয়নি।")
         if _browser is not None:
