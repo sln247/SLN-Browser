@@ -23,13 +23,20 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
         def open_page(instance, url):
             page = original_open_page(instance, url)
             session = backend._get_session(page["session_id"])
-            fixture = "<main><h1>Example Domain</h1><p>Example Domain is a deterministic SLN browser fixture.</p></main>"
+            if "example.org" in url:
+                title = "Example Organization"
+                fixture = "<main><h1>Example Organization</h1><p>Beta evidence from the second public site.</p></main>"
+            else:
+                title = "Example Domain"
+                fixture = "<main><h1>Example Domain</h1><p>Example Domain is a deterministic SLN browser fixture. Alpha evidence from the first public site.</p></main>"
             backend._evaluate(
                 session,
                 "document.body.innerHTML=" + json.dumps(fixture)
-                + "; document.title='Example Domain'; true",
+                + "; document.title=" + json.dumps(title) + "; true",
             )
-            return backend._snapshot(session)
+            result = backend._snapshot(session)
+            result["url"] = url
+            return result
         return open_page
 
     @classmethod
@@ -40,6 +47,92 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         backend.shutdown_interactive_browser()
+
+    def test_hybrid_ai_open_pages_reads_multiple_sites_concurrently(self):
+        import server
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self.payload
+
+        first_url = "https://example.com/?source=alpha"
+        second_url = "https://example.org/?source=beta"
+        responses = [
+            FakeResponse({
+                "output": [{
+                    "type": "function_call",
+                    "name": "open_pages",
+                    "call_id": "call-open-pages",
+                    "arguments": json.dumps({"urls": [first_url, second_url]}),
+                }]
+            }),
+            FakeResponse({
+                "output": [{
+                    "type": "function_call",
+                    "name": "submit_comparison",
+                    "call_id": "call-compare-sites",
+                    "arguments": json.dumps({
+                        "fields": [{
+                            "name": "Evidence",
+                            "values": [
+                                {
+                                    "source_url": first_url,
+                                    "value": "Alpha",
+                                    "evidence": "Alpha evidence",
+                                },
+                                {
+                                    "source_url": second_url,
+                                    "value": "Beta",
+                                    "evidence": "Beta evidence",
+                                },
+                            ],
+                        }]
+                    }),
+                }]
+            }),
+            FakeResponse({
+                "output": [{
+                    "type": "message",
+                    "content": [{
+                        "type": "output_text",
+                        "text": "Two independent public sites were read and compared with quoted evidence.",
+                    }],
+                }]
+            }),
+        ]
+        payload = server.AgentPlanRequest(
+            task="Compare evidence from two independent public websites.",
+            browser_engine="playwright_cdp",
+        )
+        original_open_page = PlaywrightCDPBrowserBackend.open_page
+        with patch("agent_hybrid.hybrid_ai_enabled", return_value=True), patch(
+            "agent_hybrid.selected_ai_provider", return_value="openai"
+        ), patch("agent_hybrid.provider_api_key", return_value="test-only-key"), patch(
+            "agent_hybrid.provider_model", return_value="mock-model"
+        ), patch("agent_hybrid.requests.post", side_effect=responses) as provider, patch(
+            "agent_ai.synthesize_findings", return_value=None
+        ), patch.object(
+            PlaywrightCDPBrowserBackend,
+            "open_page",
+            new=self.seeded_open_page(original_open_page),
+        ):
+            result = server._agent_run_execute(payload)
+
+        self.assertEqual(result["agent_mode"], "hybrid_ai")
+        self.assertEqual(len(result["findings"]), 2)
+        self.assertEqual(provider.call_count, 3)
+        self.assertTrue(result["structured_comparison"])
+        found_urls = {item["url"] for item in result["findings"]}
+        self.assertEqual(found_urls, {first_url, second_url})
+        actions = [step["action"] for step in result["steps"]]
+        self.assertGreaterEqual(actions.count("ai_open_page"), 2)
+        self.assertIn("structured_comparison", actions)
 
     def test_hybrid_ai_tool_loop_uses_native_cdp_and_validates_evidence(self):
         import server
