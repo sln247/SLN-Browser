@@ -147,6 +147,54 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
             "tag": "A", "type": "", "in_form": False, "text": "Read more"
         }))
 
+    def test_sensitive_fields_cannot_be_filled_even_with_confirmation(self):
+        class FakeLocator:
+            @property
+            def first(self):
+                return self
+
+            async def evaluate(self, script):
+                return {"tag": "INPUT", "type": "password", "autocomplete": "current-password"}
+
+            async def fill(self, value, timeout=None):
+                raise AssertionError("Sensitive field must never be filled")
+
+        class FakePage:
+            def locator(self, selector):
+                return FakeLocator()
+
+        class FakeSession:
+            lock = asyncio.Lock()
+            page = FakePage()
+            last_used = 0
+
+        with patch.object(backend, "_get_session", return_value=FakeSession()):
+            with self.assertRaises(HTTPException) as caught:
+                asyncio.run(backend.fill_interactive(
+                    "session-123", "input[type=password]", "secret", confirmed=True
+                ))
+        self.assertEqual(caught.exception.status_code, 403)
+
+    def test_native_cdp_mode_uses_optional_direct_backend_status(self):
+        import native_cdp_backend
+
+        expected = {
+            "id": "playwright_cdp",
+            "name": "SLN Interactive (Native CDP)",
+            "available": True,
+            "reason": "",
+            "capabilities": ["javascript", "navigate"],
+        }
+        with patch.dict(
+            os.environ,
+            {
+                "SLN_BROWSER_CDP_ENGINE": "native",
+                "SLN_BROWSER_CDP_ENDPOINT": "http://127.0.0.1:9222",
+            },
+            clear=True,
+        ), patch.object(native_cdp_backend, "native_cdp_status", return_value=expected):
+            self.assertEqual(backend.interactive_browser_status(), expected)
+
     def test_sensitive_authentication_and_payment_fields_are_detected(self):
         self.assertTrue(backend.is_sensitive_field({"type": "password"}))
         self.assertTrue(backend.is_sensitive_field({"autocomplete": "one-time-code"}))

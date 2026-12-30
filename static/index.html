@@ -220,7 +220,7 @@
       <small id="browserEngineStatus" style="display:block;color:var(--muted);line-height:1.5;margin:7px 2px">Interactive browser-এর server-side সংযোগ পরীক্ষা করা হচ্ছে…</small>
       <details id="browserAndroidAdb" style="margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#0d1725">
         <summary style="cursor:pointer;color:#8be8ca;font-weight:700">Android Chrome সংযোগ (Wireless ADB)</summary>
-        <p style="font-size:12px;color:var(--muted);line-height:1.6">Android-এর Developer options থেকে Wireless debugging চালু করে Pair device with pairing code খুলুন। একই স্ক্রিনে দেখানো IP, pairing port, ৬ সংখ্যার code এবং মূল Wireless debugging screen-এর connection port দিন। SLN শুধু আপনার ফোনের private/local IP গ্রহণ করবে।</p>
+        <p style="font-size:12px;color:var(--muted);line-height:1.6">Android-এর Developer options থেকে Wireless debugging চালু করে Pair device with pairing code খুলুন। একই স্ক্রিনে দেখানো IP, pairing port, ৬ সংখ্যার code এবং মূল Wireless debugging screen-এর connection port দিন। Chrome CDP socket না এলে chrome://flags/#enable-command-line-on-non-rooted-devices চালু করে Chrome restart করুন। SLN শুধু আপনার ফোনের private/local IP গ্রহণ করবে।</p>
         <label for="browserAdbHost">Android-এর IP address</label>
         <input id="browserAdbHost" inputmode="decimal" maxlength="15" placeholder="192.168.1.20">
         <label for="browserAdbPairPort">Pairing port</label>
@@ -453,11 +453,11 @@
         const interactive = (data.engines || []).find(item => item.id === "playwright_cdp");
         if (interactive && interactive.available) {
           option.disabled = false;
-          option.textContent = "SLN Interactive · Playwright/CDP";
+          option.textContent = interactive.name || "SLN Interactive · CDP";
           browserEngineStatus.textContent = "Interactive engine কনফিগার করা আছে। URL খোলার সময় server-side CDP সংযোগ পরীক্ষা হবে; endpoint বা secret UI-তে প্রকাশ করা হয় না।";
         } else {
           option.disabled = true;
-          option.textContent = "SLN Interactive · Playwright/CDP (সংযোগ নেই)";
+          option.textContent = "SLN Interactive · CDP (সংযোগ নেই)";
           browserEngineStatus.textContent = interactive?.reason || "Interactive browser এখনো কনফিগার করা হয়নি। SLN Local HTTP স্বাভাবিকভাবে কাজ করবে।";
         }
       } catch (error) {
@@ -520,7 +520,7 @@
         document.getElementById("browserAdbCode").value = "";
         browserAdbStatus.textContent = data.reason + (data.interactive_engine?.available
           ? " SLN Interactive এখন প্রস্তুত।"
-          : " ADB forward হয়েছে, তবে Playwright/CDP package বা configuration অসম্পূর্ণ: " + (data.interactive_engine?.reason || ""));
+          : " ADB forward হয়েছে, তবে Native CDP dependency বা configuration অসম্পূর্ণ: " + (data.interactive_engine?.reason || ""));
         browserAdbDisconnectButton.disabled = false;
         await loadBrowserCapabilities();
         await loadAgentBrowserCapabilities();
@@ -781,11 +781,11 @@
         if (datasetOption) {
           datasetOption.disabled = !interactive || !interactive.available;
           datasetOption.textContent = interactive && interactive.available
-            ? "SLN Interactive · CDP configured"
+            ? (interactive.name || "SLN Interactive · CDP") + " configured"
             : "SLN Interactive · CDP connection not configured";
         }
         option.textContent = interactive && interactive.available
-          ? "SLN Interactive · CDP configured"
+          ? (interactive.name || "SLN Interactive · CDP") + " configured"
           : "SLN Interactive · CDP connection not configured";
       } catch {
         option.disabled = true;

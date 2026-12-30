@@ -74,6 +74,8 @@ class InteractiveBrowserUiTests(unittest.TestCase):
         self.assertIn('/api/browser/android-adb/status', html)
         self.assertIn('/api/browser/android-adb/connect', html)
         self.assertIn('/api/browser/android-adb/disconnect', html)
+        self.assertIn('chrome://flags/#enable-command-line-on-non-rooted-devices', html)
+        self.assertIn('interactive.name || "SLN Interactive · CDP"', html)
         self.assertIn('document.getElementById("browserAdbCode").value = ""', html)
 
     def test_browser_page_has_capability_discovery_and_real_controls(self):
@@ -86,7 +88,7 @@ class InteractiveBrowserUiTests(unittest.TestCase):
         self.assertIn('/api/browser/interactive/screenshot', html)
         self.assertIn('/api/browser/interactive/session/', html)
         self.assertIn('browser_engine:useInteractive ? "playwright_cdp" : "local"', html)
-        self.assertIn('SLN Interactive · CDP configured', html)
+        self.assertIn('interactive.name || "SLN Interactive · CDP"', html)
         self.assertIn('window.confirm(error.message', html)
 
 

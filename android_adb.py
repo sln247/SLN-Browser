@@ -25,6 +25,7 @@ CDP_ENDPOINT = f"http://127.0.0.1:{CDP_LOCAL_PORT}"
 CHROME_SOCKET = "localabstract:chrome_devtools_remote"
 PAIRING_CODE_RE = re.compile(r"^[0-9]{6}$")
 _managed_cdp_endpoint = False
+_managed_cdp_engine = False
 _connected_target: str | None = None
 
 
@@ -132,13 +133,16 @@ def android_adb_status() -> dict[str, Any]:
             "chrome_debugging": False,
             "reason": str(exc.detail),
         }
-    global _connected_target, _managed_cdp_endpoint
+    global _connected_target, _managed_cdp_endpoint, _managed_cdp_engine
     serials = _connected_device_serials(result.stdout)
     _connected_target = serials[0] if len(serials) == 1 else None
     chrome_ready = _probe_chrome_cdp()
     if chrome_ready and not os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip():
         os.environ["SLN_BROWSER_CDP_ENDPOINT"] = CDP_ENDPOINT
         _managed_cdp_endpoint = True
+    if chrome_ready and not os.getenv("SLN_BROWSER_CDP_ENGINE", "").strip():
+        os.environ["SLN_BROWSER_CDP_ENGINE"] = "native"
+        _managed_cdp_engine = True
     return {
         "adb_available": True,
         "device_connected": bool(serials),
@@ -161,13 +165,14 @@ def pair_and_connect_android_chrome(
     connect_port: int,
 ) -> dict[str, Any]:
     """Pair ADB, connect to the paired device, forward Chrome CDP and verify it."""
-    global _managed_cdp_endpoint, _connected_target
+    global _managed_cdp_endpoint, _managed_cdp_engine, _connected_target
     if not PAIRING_CODE_RE.fullmatch(pairing_code):
         raise HTTPException(422, "Pairing code অবশ্যই ৬ সংখ্যার হতে হবে।")
     pairing_target = validate_wireless_target(host, pairing_port)
     connect_target = validate_wireless_target(host, connect_port)
 
     configured_endpoint = os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip()
+    configured_engine = os.getenv("SLN_BROWSER_CDP_ENGINE", "").strip()
     if configured_endpoint and configured_endpoint != CDP_ENDPOINT:
         raise HTTPException(
             409,
@@ -209,6 +214,9 @@ def pair_and_connect_android_chrome(
             if _probe_chrome_cdp():
                 os.environ["SLN_BROWSER_CDP_ENDPOINT"] = CDP_ENDPOINT
                 _managed_cdp_endpoint = not bool(configured_endpoint)
+                if not configured_engine:
+                    os.environ["SLN_BROWSER_CDP_ENGINE"] = "native"
+                    _managed_cdp_engine = True
                 _connected_target = connect_target
                 return {
                     "connected": True,
@@ -235,7 +243,7 @@ def pair_and_connect_android_chrome(
 
 def disconnect_android_chrome() -> dict[str, Any]:
     """Remove only SLN's fixed local CDP forward and its selected ADB device connection."""
-    global _managed_cdp_endpoint, _connected_target
+    global _managed_cdp_endpoint, _managed_cdp_engine, _connected_target
     connect_target = _connected_target
     if not connect_target:
         raise HTTPException(409, "এই SLN session-এ কোনো নির্দিষ্ট Android ADB device সংরক্ষিত নেই।")
@@ -248,5 +256,8 @@ def disconnect_android_chrome() -> dict[str, Any]:
     if _managed_cdp_endpoint and os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip() == CDP_ENDPOINT:
         os.environ.pop("SLN_BROWSER_CDP_ENDPOINT", None)
     _managed_cdp_endpoint = False
+    if _managed_cdp_engine and os.getenv("SLN_BROWSER_CDP_ENGINE", "").strip() == "native":
+        os.environ.pop("SLN_BROWSER_CDP_ENGINE", None)
+    _managed_cdp_engine = False
     _connected_target = None
     return {"disconnected": True, "reason": "Android Chrome-এর ADB forward বন্ধ করা হয়েছে।"}
