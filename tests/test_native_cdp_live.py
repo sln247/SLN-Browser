@@ -26,6 +26,27 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
     def tearDownClass(cls):
         backend.shutdown_interactive_browser()
 
+    def test_rule_agent_executes_direct_url_through_native_browser_backend(self):
+        import server
+
+        payload = server.AgentPlanRequest(
+            task="Read this public webpage and summarize it: https://example.com",
+            browser_engine="playwright_cdp",
+        )
+        with patch("agent_hybrid.hybrid_ai_enabled", return_value=False), patch(
+            "agent_ai.synthesize_findings", return_value=None
+        ):
+            result = server._agent_run_execute(payload)
+
+        self.assertEqual(result["browser_engine"], "playwright_cdp")
+        self.assertTrue(result["findings"])
+        self.assertIn("example.com", result["findings"][0]["url"])
+        self.assertIn("Example Domain", result["findings"][0]["snippet"])
+        self.assertIn(
+            "completed",
+            [step["status"] for step in result["steps"] if step["action"] == "extract"],
+        )
+
     def test_native_cdp_navigation_interaction_screenshot_and_cleanup(self):
         adapter = get_browser_backend("playwright_cdp")
         page = adapter.open_page("https://example.com")
