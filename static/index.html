@@ -453,11 +453,11 @@
         const interactive = (data.engines || []).find(item => item.id === "playwright_cdp");
         if (interactive && interactive.available) {
           option.disabled = false;
-          option.textContent = "SLN Interactive · Playwright/CDP";
+          option.textContent = interactive.name || "SLN Interactive · CDP";
           browserEngineStatus.textContent = "Interactive engine কনফিগার করা আছে। URL খোলার সময় server-side CDP সংযোগ পরীক্ষা হবে; endpoint বা secret UI-তে প্রকাশ করা হয় না।";
         } else {
           option.disabled = true;
-          option.textContent = "SLN Interactive · Playwright/CDP (সংযোগ নেই)";
+          option.textContent = "SLN Interactive · CDP (সংযোগ নেই)";
           browserEngineStatus.textContent = interactive?.reason || "Interactive browser এখনো কনফিগার করা হয়নি। SLN Local HTTP স্বাভাবিকভাবে কাজ করবে।";
         }
       } catch (error) {
@@ -520,7 +520,7 @@
         document.getElementById("browserAdbCode").value = "";
         browserAdbStatus.textContent = data.reason + (data.interactive_engine?.available
           ? " SLN Interactive এখন প্রস্তুত।"
-          : " ADB forward হয়েছে, তবে Playwright/CDP package বা configuration অসম্পূর্ণ: " + (data.interactive_engine?.reason || ""));
+          : " ADB forward হয়েছে, তবে Native CDP dependency বা configuration অসম্পূর্ণ: " + (data.interactive_engine?.reason || ""));
         browserAdbDisconnectButton.disabled = false;
         await loadBrowserCapabilities();
         await loadAgentBrowserCapabilities();
