@@ -4,11 +4,12 @@ from __future__ import annotations
 import json
 import os
 import unittest
+from unittest.mock import patch
 
 from fastapi import HTTPException
 
 import native_cdp_backend as backend
-from browser_backends import get_browser_backend
+from browser_backends import get_browser_backend, PlaywrightCDPBrowserBackend
 
 
 @unittest.skipUnless(
@@ -17,6 +18,20 @@ from browser_backends import get_browser_backend
     "Set a local CDP endpoint and SLN_BROWSER_CDP_ENGINE=native to run direct CDP smoke tests.",
 )
 class NativeCDPLiveSmokeTests(unittest.TestCase):
+    @staticmethod
+    def seeded_open_page(original_open_page):
+        def open_page(instance, url):
+            page = original_open_page(instance, url)
+            session = backend._get_session(page["session_id"])
+            fixture = "<main><h1>Example Domain</h1><p>Example Domain is a deterministic SLN browser fixture.</p></main>"
+            backend._evaluate(
+                session,
+                "document.body.innerHTML=" + json.dumps(fixture)
+                + "; document.title='Example Domain'; true",
+            )
+            return backend._snapshot(session)
+        return open_page
+
     @classmethod
     def setUpClass(cls):
         if backend.websocket is None:
@@ -25,6 +40,108 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         backend.shutdown_interactive_browser()
+
+    def test_hybrid_ai_tool_loop_uses_native_cdp_and_validates_evidence(self):
+        import server
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self.payload
+
+        responses = [
+            FakeResponse({
+                "output": [{
+                    "type": "function_call",
+                    "name": "open_page",
+                    "call_id": "call-open",
+                    "arguments": json.dumps({"url": "https://example.com"}),
+                }]
+            }),
+            FakeResponse({
+                "output": [{
+                    "type": "function_call",
+                    "name": "submit_comparison",
+                    "call_id": "call-compare",
+                    "arguments": json.dumps({
+                        "fields": [{
+                            "name": "Page title",
+                            "values": [{
+                                "source_url": "https://example.com/",
+                                "value": "Example Domain",
+                                "evidence": "Example Domain",
+                            }],
+                        }]
+                    }),
+                }]
+            }),
+            FakeResponse({
+                "output": [{
+                    "type": "message",
+                    "content": [{
+                        "type": "output_text",
+                        "text": "The page title is Example Domain, verified from the page text.",
+                    }],
+                }]
+            }),
+        ]
+        payload = server.AgentPlanRequest(
+            task="Research the page title at https://example.com and provide evidence.",
+            browser_engine="playwright_cdp",
+        )
+        original_open_page = PlaywrightCDPBrowserBackend.open_page
+        with patch("agent_hybrid.hybrid_ai_enabled", return_value=True), patch(
+            "agent_hybrid.selected_ai_provider", return_value="openai"
+        ), patch("agent_hybrid.provider_api_key", return_value="test-only-key"), patch(
+            "agent_hybrid.provider_model", return_value="mock-model"
+        ), patch("agent_hybrid.requests.post", side_effect=responses) as provider, patch(
+            "agent_ai.synthesize_findings", return_value=None
+        ), patch.object(
+            PlaywrightCDPBrowserBackend,
+            "open_page",
+            new=self.seeded_open_page(original_open_page),
+        ):
+            result = server._agent_run_execute(payload)
+
+        self.assertEqual(result["agent_mode"], "hybrid_ai")
+        self.assertIn("Example Domain", result["answer"])
+        self.assertTrue(result["findings"])
+        self.assertTrue(result["structured_comparison"])
+        self.assertEqual(provider.call_count, 3)
+        actions = [step["action"] for step in result["steps"]]
+        self.assertIn("ai_open_page", actions)
+        self.assertIn("structured_comparison", actions)
+
+    def test_rule_agent_executes_direct_url_through_native_browser_backend(self):
+        import server
+
+        payload = server.AgentPlanRequest(
+            task="Read this public webpage and summarize it: https://example.com",
+            browser_engine="playwright_cdp",
+        )
+        original_open_page = PlaywrightCDPBrowserBackend.open_page
+        with patch("agent_hybrid.hybrid_ai_enabled", return_value=False), patch(
+            "agent_ai.synthesize_findings", return_value=None
+        ), patch.object(
+            PlaywrightCDPBrowserBackend,
+            "open_page",
+            new=self.seeded_open_page(original_open_page),
+        ):
+            result = server._agent_run_execute(payload)
+
+        self.assertEqual(result["browser_engine"], "playwright_cdp")
+        self.assertTrue(result["findings"])
+        self.assertIn("example.com", result["findings"][0]["url"])
+        self.assertIn("Example Domain", result["findings"][0]["snippet"])
+        self.assertIn(
+            "completed",
+            [step["status"] for step in result["steps"] if step["action"] == "extract"],
+        )
 
     def test_native_cdp_navigation_interaction_screenshot_and_cleanup(self):
         adapter = get_browser_backend("playwright_cdp")
