@@ -99,6 +99,12 @@ The scheduler uses the existing public SLN search providers and the existing SQL
 The read-only browser can extract text from public HTML, PDF, and DOCX URLs. PDF downloads are limited to 8 MB and the first 30 pages; extracted output is capped at 18,000 characters. DOCX archive entries and expanded size are bounded. Scanned PDFs need OCR, and sites returning HTTP 403 remain inaccessible. Search candidates must match at least two distinct topic terms (or the single term for a one-word query) including a title match.
 
 
+## Optional Android Chrome connection (experimental)
+
+On Android 11 or newer, SLN can optionally connect to Chrome for Android through Termux Wireless Debugging. The Browser workspace includes a localhost-only pairing form: enable Developer options and Wireless debugging on the phone, choose **Pair device with pairing code**, then enter the displayed IP, pairing port, six-digit code and the separate connection port shown on the main Wireless debugging screen. SLN sends the one-time code to the local `adb pair` process through stdin (not process arguments or logs), connects to the paired device, launches Google Chrome Stable, forwards `localabstract:chrome_devtools_remote` to `127.0.0.1:9222`, and verifies Chrome's `/json/version` endpoint before enabling the existing Playwright/CDP engine.
+
+This feature requires the optional Termux `android-tools` package and an authenticated Wireless Debugging pairing. SLN does not install packages or enable Android Developer options automatically. It accepts only private/local IPv4 targets, uses no shell, applies command timeouts, and exposes pairing routes only to direct localhost clients. Disconnect removes SLN's fixed CDP forward and the selected ADB connection. Android OEM/browser variations mean the feature remains experimental until tested on the target phone; no Android-device success is claimed by desktop CI.
+
 ## Optional AI provider integrations
 
 SLN keeps search, page reading, tool execution and safety limits inside its own server. AI providers can help synthesize source-grounded answers and select the next read-only browser step. API keys stay on the server; no provider key is sent to the browser UI.

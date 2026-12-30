@@ -64,6 +64,18 @@ class InteractiveBrowserUiTests(unittest.TestCase):
         self.assertIn('পরীক্ষার ইতিহাস', html)
         self.assertIn('Monitor তৈরি হয়েছে', html)
 
+    def test_browser_page_offers_localhost_only_android_wireless_adb_pairing(self):
+        html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="browserAndroidAdb"', html)
+        self.assertIn('id="browserAdbHost"', html)
+        self.assertIn('id="browserAdbPairPort"', html)
+        self.assertIn('id="browserAdbCode"', html)
+        self.assertIn('id="browserAdbConnectPort"', html)
+        self.assertIn('/api/browser/android-adb/status', html)
+        self.assertIn('/api/browser/android-adb/connect', html)
+        self.assertIn('/api/browser/android-adb/disconnect', html)
+        self.assertIn('document.getElementById("browserAdbCode").value = ""', html)
+
     def test_browser_page_has_capability_discovery_and_real_controls(self):
         html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="browserEngine"', html)

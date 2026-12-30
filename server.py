@@ -29,6 +29,11 @@ from dataset_builder import (
     normalize_dataset_fields,
 )
 import dataset_store
+from android_adb import (
+    android_adb_status,
+    disconnect_android_chrome,
+    pair_and_connect_android_chrome,
+)
 from playwright_backend import (
     click_interactive,
     close_interactive_session,
@@ -866,6 +871,13 @@ class InteractiveBrowserScrollRequest(BaseModel):
     delta_y: int = Field(ge=-5000, le=5000)
 
 
+class AndroidAdbPairRequest(BaseModel):
+    host: str = Field(min_length=7, max_length=15)
+    pairing_port: int = Field(ge=1, le=65535)
+    pairing_code: str
+    connect_port: int = Field(ge=1, le=65535)
+
+
 def require_loopback_browser_client(request: Request) -> None:
     """Interactive browser control is restricted to direct localhost clients."""
     client_host = request.client.host if request.client else ""
@@ -890,6 +902,38 @@ def browser_capabilities() -> dict[str, Any]:
             interactive,
         ],
     }
+
+
+@app.get("/api/browser/android-adb/status")
+def browser_android_adb_status(request: Request) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    return android_adb_status()
+
+
+@app.post("/api/browser/android-adb/connect")
+def browser_android_adb_connect(
+    payload: AndroidAdbPairRequest,
+    request: Request,
+) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    result = pair_and_connect_android_chrome(
+        payload.host,
+        payload.pairing_port,
+        payload.pairing_code,
+        payload.connect_port,
+    )
+    result["interactive_engine"] = interactive_browser_status()
+    return result
+
+
+@app.post("/api/browser/android-adb/disconnect")
+def browser_android_adb_disconnect(request: Request) -> dict[str, Any]:
+    require_loopback_browser_client(request)
+    try:
+        run_browser_coroutine(shutdown_interactive_browser(), timeout=20)
+    finally:
+        stop_browser_loop()
+    return disconnect_android_chrome()
 
 
 @app.post("/api/browser/interactive/navigate")
