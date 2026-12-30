@@ -31,6 +31,70 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
         self.assertTrue(status["available"])
         self.assertNotIn("127.0.0.1", str(status))
 
+    def test_cdp_endpoint_accepts_local_http_and_websocket_endpoints(self):
+        self.assertEqual(
+            backend.validate_cdp_endpoint("http://127.0.0.1:9222"),
+            "http://127.0.0.1:9222",
+        )
+        self.assertEqual(
+            backend.validate_cdp_endpoint("ws://[::1]:9222/devtools/browser/test"),
+            "ws://[::1]:9222/devtools/browser/test",
+        )
+        self.assertEqual(
+            backend.validate_cdp_endpoint("http://localhost:9222"),
+            "http://localhost:9222",
+        )
+
+    def test_cdp_endpoint_rejects_remote_hosts_and_non_loopback_ips(self):
+        for endpoint in (
+            "http://example.com:9222",
+            "http://192.168.1.10:9222",
+            "http://8.8.8.8:9222",
+            "ws://[::2]:9222/devtools/browser/test",
+        ):
+            with self.subTest(endpoint=endpoint):
+                with self.assertRaises(HTTPException) as caught:
+                    backend.validate_cdp_endpoint(endpoint)
+                self.assertEqual(caught.exception.status_code, 503)
+
+    def test_cdp_endpoint_rejects_credentials_bad_schemes_and_invalid_ports(self):
+        for endpoint in (
+            "http://user:pass@127.0.0.1:9222",
+            "https://127.0.0.1:9222",
+            "file:///tmp/chrome",
+            "http://127.0.0.1",
+            "http://127.0.0.1:99999",
+            "http://127.0.0.1:9222#fragment",
+        ):
+            with self.subTest(endpoint=endpoint):
+                with self.assertRaises(HTTPException):
+                    backend.validate_cdp_endpoint(endpoint)
+
+    def test_invalid_cdp_endpoint_disables_capability_without_exposing_endpoint(self):
+        with patch.dict(
+            os.environ,
+            {"SLN_BROWSER_CDP_ENDPOINT": "http://192.168.1.10:9222"},
+            clear=True,
+        ), patch.object(backend, "async_playwright", object()):
+            status = backend.interactive_browser_status()
+        self.assertFalse(status["available"])
+        self.assertIn("loopback", status["reason"])
+        self.assertNotIn("192.168.1.10", str(status))
+
+    def test_invalid_cdp_endpoint_is_rejected_before_playwright_start(self):
+        class PlaywrightMustNotStart:
+            def __call__(self):
+                raise AssertionError("Playwright must not start for a remote CDP endpoint")
+
+        with patch.dict(
+            os.environ,
+            {"SLN_BROWSER_CDP_ENDPOINT": "http://example.com:9222"},
+            clear=True,
+        ), patch.object(backend, "async_playwright", PlaywrightMustNotStart()):
+            with self.assertRaises(HTTPException) as caught:
+                asyncio.run(backend._get_browser())
+        self.assertEqual(caught.exception.status_code, 503)
+
     def test_private_url_is_rejected_before_browser_connect(self):
         with patch.dict(
             os.environ,
