@@ -80,10 +80,10 @@ class AndroidAdbBridgeTests(unittest.TestCase):
             result = android_adb.pair_and_connect_android_chrome(
                 host, 37123, "123456", connect_port
             )
+            self.assertEqual(os.environ["SLN_BROWSER_CDP_ENDPOINT"], android_adb.CDP_ENDPOINT)
+            self.assertTrue(android_adb._managed_cdp_endpoint)
 
         self.assertTrue(result["connected"])
-        self.assertEqual(os.environ["SLN_BROWSER_CDP_ENDPOINT"], android_adb.CDP_ENDPOINT)
-        self.assertTrue(android_adb._managed_cdp_endpoint)
         pair_call = run.call_args_list[0]
         self.assertEqual(pair_call.args[0][-2:], ["pair", f"{host}:37123"])
         self.assertNotIn("123456", " ".join(pair_call.args[0]))
