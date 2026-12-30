@@ -32,13 +32,16 @@ class AndroidAdbApiTests(unittest.TestCase):
                 pairing_code="123456",
                 connect_port=37124,
             )
-        with self.assertRaises(ValidationError):
-            server.AndroidAdbPairRequest(
-                host="192.168.1.20",
-                pairing_port=37123,
-                pairing_code="12345",
-                connect_port=37124,
-            )
+        invalid_code = server.AndroidAdbPairRequest(
+            host="192.168.1.20",
+            pairing_port=37123,
+            pairing_code="12345",
+            connect_port=37124,
+        )
+        with self.assertRaises(HTTPException) as caught:
+            server.browser_android_adb_connect(invalid_code, loopback_request())
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertNotIn("12345", str(caught.exception.detail))
 
     def test_adb_status_route_is_localhost_only(self):
         with patch("server.android_adb_status", return_value={"adb_available": False}) as status:
