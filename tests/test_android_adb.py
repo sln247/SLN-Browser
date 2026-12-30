@@ -50,7 +50,7 @@ class AndroidAdbBridgeTests(unittest.TestCase):
     def test_status_selects_native_cdp_when_android_chrome_forward_is_ready(self):
         devices = subprocess.CompletedProcess(
             ["adb"], 0,
-            "List of devices attached\\n192.168.1.20:37124 device model:Phone\\n",
+            "List of devices attached\n192.168.1.20:37124 device model:Phone\n",
             "",
         )
         with patch.dict(os.environ, {}, clear=True), patch.object(
