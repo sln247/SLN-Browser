@@ -43,6 +43,42 @@ class AndroidAdbApiTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 422)
         self.assertNotIn("12345", str(caught.exception.detail))
 
+    def test_browser_controls_accept_matching_origin_and_reject_cross_origin(self):
+        same_origin = SimpleNamespace(
+            client=SimpleNamespace(host="127.0.0.1"),
+            headers={
+                "origin": "http://127.0.0.1:8000",
+                "host": "127.0.0.1:8000",
+                "sec-fetch-site": "same-origin",
+            },
+        )
+        server.require_loopback_browser_client(same_origin)
+
+        cross_origin = SimpleNamespace(
+            client=SimpleNamespace(host="127.0.0.1"),
+            headers={
+                "origin": "https://attacker.example",
+                "host": "127.0.0.1:8000",
+                "sec-fetch-site": "cross-site",
+            },
+        )
+        with self.assertRaises(HTTPException) as caught:
+            server.require_loopback_browser_client(cross_origin)
+        self.assertEqual(caught.exception.status_code, 403)
+
+    def test_browser_controls_reject_same_site_but_not_same_origin_requests(self):
+        request = SimpleNamespace(
+            client=SimpleNamespace(host="127.0.0.1"),
+            headers={
+                "origin": "http://localhost:8000",
+                "host": "127.0.0.1:8000",
+                "sec-fetch-site": "same-site",
+            },
+        )
+        with self.assertRaises(HTTPException) as caught:
+            server.require_loopback_browser_client(request)
+        self.assertEqual(caught.exception.status_code, 403)
+
     def test_adb_status_route_is_localhost_only(self):
         with patch("server.android_adb_status", return_value={"adb_available": False}) as status:
             self.assertFalse(server.browser_android_adb_status(loopback_request())["adb_available"])
