@@ -23,7 +23,7 @@ PAIR_TIMEOUT_SECONDS = 20
 CDP_LOCAL_PORT = 9222
 CDP_ENDPOINT = f"http://127.0.0.1:{CDP_LOCAL_PORT}"
 CHROME_SOCKET = "localabstract:chrome_devtools_remote"
-PAIRING_CODE_RE = re.compile(r"^\\d{6}$")
+PAIRING_CODE_RE = re.compile(r"^\d{6}$")
 _managed_cdp_endpoint = False
 
 
@@ -169,7 +169,7 @@ def pair_and_connect_android_chrome(
         )
 
     # Keep the one-time pairing code out of argv, environment variables and logs.
-    _run_adb(["pair", pairing_target], input_text=pairing_code + "\\n", timeout=PAIR_TIMEOUT_SECONDS)
+    _run_adb(["pair", pairing_target], input_text=pairing_code + "\n", timeout=PAIR_TIMEOUT_SECONDS)
     _run_adb(["connect", connect_target], timeout=PAIR_TIMEOUT_SECONDS)
 
     devices = _run_adb(["devices", "-l"], timeout=5)
