@@ -119,6 +119,7 @@ class CDPConnection:
     def __init__(self, socket: Any):
         self.socket = socket
         self._next_id = 0
+        self._pending: dict[int, dict[str, Any]] = {}
         self.lock = threading.RLock()
 
     def send(
@@ -140,29 +141,64 @@ class CDPConnection:
             if session_id:
                 message["sessionId"] = session_id
             try:
-                self.socket.settimeout(timeout)
-                self.socket.send(json.dumps(message, separators=(",", ":")))
-                deadline = time.monotonic() + timeout
-                while time.monotonic() < deadline:
-                    raw = self.socket.recv()
-                    if isinstance(raw, bytes):
-                        raw = raw.decode("utf-8")
-                    response = json.loads(raw)
-                    if response.get("id") != command_id:
-                        continue
-                    if "error" in response:
-                        error = response["error"]
-                        raise HTTPException(
-                            502,
-                            f"Chrome CDP command ব্যর্থ হয়েছে: {str(error.get('message', 'unknown'))[:180]}",
-                        )
-                    result = response.get("result", {})
-                    return result if isinstance(result, dict) else {}
+                response = self._pending.pop(command_id, None)
+                if response is None:
+                    self.socket.settimeout(timeout)
+                    self.socket.send(json.dumps(message, separators=(",", ":")))
+                    deadline = time.monotonic() + timeout
+                    while time.monotonic() < deadline:
+                        raw = self.socket.recv()
+                        if isinstance(raw, bytes):
+                            raw = raw.decode("utf-8")
+                        incoming = json.loads(raw)
+                        if incoming.get("method") == "Fetch.requestPaused":
+                            self._handle_fetch_event(incoming)
+                            continue
+                        incoming_id = incoming.get("id")
+                        if incoming_id != command_id:
+                            if isinstance(incoming_id, int):
+                                self._pending[incoming_id] = incoming
+                            continue
+                        response = incoming
+                        break
+                if response is None:
+                    raise HTTPException(504, "Chrome CDP command-এর সময়সীমা অতিক্রম করেছে।")
+                if "error" in response:
+                    error = response["error"]
+                    raise HTTPException(
+                        502,
+                        f"Chrome CDP command ব্যর্থ হয়েছে: {str(error.get('message', 'unknown'))[:180]}",
+                    )
+                result = response.get("result", {})
+                return result if isinstance(result, dict) else {}
             except HTTPException:
                 raise
             except Exception as exc:
                 raise HTTPException(504, "Chrome CDP response পাওয়া যায়নি বা সময়সীমা অতিক্রম করেছে।") from exc
-            raise HTTPException(504, "Chrome CDP command-এর সময়সীমা অতিক্রম করেছে।")
+
+    def _handle_fetch_event(self, event: dict[str, Any]) -> None:
+        params = event.get("params", {})
+        request_id = params.get("requestId")
+        request = params.get("request", {})
+        request_url = str(request.get("url", "")) if isinstance(request, dict) else ""
+        session_id = event.get("sessionId")
+        if not request_id or not session_id:
+            return
+        scheme = urlsplit(request_url).scheme.lower()
+        if scheme in {"about", "blob", "data"}:
+            method = "Fetch.continueRequest"
+            command_params = {"requestId": request_id}
+        else:
+            try:
+                safe_url = validate_public_url(request_url)
+                method = "Fetch.continueRequest"
+                command_params = {"requestId": request_id}
+                if safe_url != request_url:
+                    command_params["url"] = safe_url
+            except HTTPException:
+                method = "Fetch.failRequest"
+                command_params = {"requestId": request_id, "errorReason": "BlockedByClient"}
+        self.send(method, command_params, session_id=session_id, timeout=5)
 
     def close(self) -> None:
         try:
@@ -391,6 +427,11 @@ def create_interactive_session(url: str) -> dict[str, Any]:
             raise HTTPException(502, "Chrome tab session attach করা যায়নি।")
         connection.send("Page.enable", session_id=cdp_session_id)
         connection.send("Runtime.enable", session_id=cdp_session_id)
+        connection.send(
+            "Fetch.enable",
+            {"patterns": [{"urlPattern": "*", "requestStage": "Request"}]},
+            session_id=cdp_session_id,
+        )
         session = NativeCDPSession(uuid.uuid4().hex, target_id, cdp_session_id, connection)
         with _sessions_lock:
             _sessions[session.id] = session
@@ -420,6 +461,7 @@ def _metadata(session: NativeCDPSession, selector: str) -> dict[str, Any]:
         "aria_label:String(el.getAttribute('aria-label')||''),value:String(el.value||''),"
         "title:String(el.getAttribute('title')||''),name:String(el.getAttribute('name')||''),"
         "placeholder:String(el.getAttribute('placeholder')||''),autocomplete:String(el.getAttribute('autocomplete')||''),"
+        "contenteditable:Boolean(el.isContentEditable),"
         "labels:Array.from(el.labels||[]).map(x=>(x.innerText||'').trim()).join(' '),"
         "in_form:Boolean(form),href:el.href||'',visible:style.display!=='none'&&style.visibility!=='hidden'&&rect.width>0&&rect.height>0,"
         "disabled:Boolean(el.disabled||el.getAttribute('aria-disabled')==='true')}; })()"
@@ -477,7 +519,7 @@ def fill_interactive(
             raise HTTPException(403, "Authentication বা payment field-এ লেখা পাঠানো নিরাপত্তার কারণে বন্ধ।")
         if not metadata.get("visible") or metadata.get("disabled"):
             raise HTTPException(400, "Hidden বা disabled field পূরণ করা যাবে না।")
-        if metadata.get("tag") not in {"input", "textarea"} and metadata.get("role") != "textbox":
+        if metadata.get("tag") not in {"input", "textarea"} and metadata.get("role") != "textbox" and not metadata.get("contenteditable"):
             raise HTTPException(400, "শুধু text input, textarea বা contenteditable field পূরণ করা যাবে।")
         expression = (
             "(() => { const el=document.querySelector(" + json.dumps(safe_selector) + "); if(!el) throw new Error('not found'); "
