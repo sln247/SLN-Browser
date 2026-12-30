@@ -149,6 +149,10 @@ class PlaywrightBackendCapabilityTests(unittest.TestCase):
 
     def test_sensitive_fields_cannot_be_filled_even_with_confirmation(self):
         class FakeLocator:
+            @property
+            def first(self):
+                return self
+
             async def evaluate(self, script):
                 return {"tag": "INPUT", "type": "password", "autocomplete": "current-password"}
 
