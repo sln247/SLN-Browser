@@ -157,8 +157,44 @@ def validate_cdp_endpoint(endpoint: str) -> str:
     return value
 
 
+def _native_cdp_enabled() -> bool:
+    return os.getenv("SLN_BROWSER_CDP_ENGINE", "").strip().lower() == "native"
+
+
+async def _run_native_cdp(function_name: str, *args: Any, **kwargs: Any) -> Any:
+    from native_cdp_backend import (
+        click_interactive as native_click,
+        close_interactive_session as native_close,
+        create_interactive_session as native_create,
+        fill_interactive as native_fill,
+        inspect_form_submit as native_inspect,
+        screenshot_interactive as native_screenshot,
+        scroll_interactive as native_scroll,
+        shutdown_interactive_browser as native_shutdown,
+        submit_form_interactive as native_submit,
+    )
+    functions = {
+        "create": native_create,
+        "click": native_click,
+        "fill": native_fill,
+        "inspect": native_inspect,
+        "submit": native_submit,
+        "scroll": native_scroll,
+        "screenshot": native_screenshot,
+        "close": native_close,
+        "shutdown": native_shutdown,
+    }
+    function = functions.get(function_name)
+    if function is None:
+        raise RuntimeError("Unsupported native CDP operation.")
+    return await asyncio.to_thread(function, *args, **kwargs)
+
+
 def interactive_browser_status() -> dict[str, Any]:
     """Return capabilities without exposing the configured CDP endpoint."""
+    if _native_cdp_enabled():
+        from native_cdp_backend import native_cdp_status
+        return native_cdp_status()
     endpoint = os.getenv("SLN_BROWSER_CDP_ENDPOINT", "").strip()
     endpoint_configured = bool(endpoint)
     endpoint_valid = False
@@ -431,6 +467,8 @@ async def _expire_sessions_locked() -> None:
 
 
 async def create_interactive_session(url: str) -> dict[str, Any]:
+    if _native_cdp_enabled():
+        return await _run_native_cdp("create", url)
     safe_url = await asyncio.to_thread(validate_public_url, url)
     status = interactive_browser_status()
     if not status["available"]:
@@ -478,6 +516,8 @@ async def click_interactive(
     index: int | None = None,
     confirmed: bool = False,
 ) -> dict[str, Any]:
+    if _native_cdp_enabled():
+        return await _run_native_cdp("click", session_id, selector, index, confirmed)
     if (selector is None) == (index is None):
         raise HTTPException(400, "একটি CSS selector অথবা link index দিতে হবে।")
     session = _get_session(session_id)
@@ -516,6 +556,8 @@ async def click_interactive(
 
 
 async def inspect_form_submit(session_id: str, selector: str) -> dict[str, Any]:
+    if _native_cdp_enabled():
+        return await _run_native_cdp("inspect", session_id, selector)
     """Describe a public form submit control without clicking or submitting it."""
     session = _get_session(session_id)
     safe_selector = validate_selector(selector)
@@ -602,6 +644,8 @@ async def submit_form_interactive(
     confirmed: bool = False,
     expected_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    if _native_cdp_enabled():
+        return await _run_native_cdp("submit", session_id, selector, confirmed, expected_details)
     """Submit only after approval for the exact form destination/method/control."""
     if not confirmed or not isinstance(expected_details, dict):
         raise HTTPException(409, "নির্দিষ্ট form destination ও method-এর ব্যবহারকারী অনুমোদন প্রয়োজন।")
@@ -634,6 +678,8 @@ async def fill_interactive(
     text: str,
     confirmed: bool = False,
 ) -> dict[str, Any]:
+    if _native_cdp_enabled():
+        return await _run_native_cdp("fill", session_id, selector, text, confirmed)
     safe_selector = validate_selector(selector)
     if len(text) > MAX_INPUT_LENGTH:
         raise HTTPException(413, "টাইপ করার লেখা ৪,০০০ অক্ষরের বেশি হতে পারবে না।")
@@ -671,6 +717,8 @@ async def fill_interactive(
 
 
 async def scroll_interactive(session_id: str, delta_y: int) -> dict[str, Any]:
+    if _native_cdp_enabled():
+        return await _run_native_cdp("scroll", session_id, delta_y)
     if delta_y == 0 or abs(delta_y) > 5_000:
         raise HTTPException(400, "Scroll মান -৫,০০০ থেকে ৫,০০০ এর মধ্যে হতে হবে এবং শূন্য হতে পারবে না।")
     session = _get_session(session_id)
@@ -695,6 +743,8 @@ async def scroll_interactive(session_id: str, delta_y: int) -> dict[str, Any]:
 
 
 async def screenshot_interactive(session_id: str) -> dict[str, str]:
+    if _native_cdp_enabled():
+        return await _run_native_cdp("screenshot", session_id)
     session = _get_session(session_id)
     async with session.lock:
         try:
@@ -712,6 +762,8 @@ async def screenshot_interactive(session_id: str) -> dict[str, str]:
 
 
 async def close_interactive_session(session_id: str) -> bool:
+    if _native_cdp_enabled():
+        return bool(await _run_native_cdp("close", session_id))
     async with _sessions_lock:
         session = _sessions.pop(session_id, None)
     if session is None:
@@ -725,6 +777,9 @@ async def close_interactive_session(session_id: str) -> bool:
 
 
 async def shutdown_interactive_browser() -> None:
+    if _native_cdp_enabled():
+        await _run_native_cdp("shutdown")
+        return
     global _playwright_manager, _browser
     async with _sessions_lock:
         sessions = list(_sessions.values())
