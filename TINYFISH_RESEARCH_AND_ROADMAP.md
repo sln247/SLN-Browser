@@ -132,6 +132,7 @@ Core local operation must not depend on TinyFish, a paid cloud browser or a paid
 ### Phase 2 — real browser execution (implementation in progress)
 - Added an optional Playwright 1.66.1 client that connects to a server-configured Chromium CDP endpoint.
 - Added bounded sessions, per-request public-URL checks, timeouts, text/screenshot limits, localhost-only control routes, and explicit confirmation for likely mutating controls.
+- Hardened the configured Chromium CDP endpoint: only loopback HTTP/WebSocket endpoints (localhost, 127.0.0.1 or ::1) are accepted; remote hosts, non-loopback addresses, embedded credentials, unsupported schemes and invalid ports are rejected before Playwright starts. This supports local ADB port forwarding without exposing a remote browser-control endpoint.
 - Added a dedicated GitHub Actions browser-smoke job that launches headless Linux Chromium with CDP and exercises real navigation, typing, click, scroll, screenshot, mutation confirmation and session cleanup. Android Chrome/Termux ADB integration remains unverified.
 - Investigate Android Chrome via ADB as a separate experimental backend.
 - Test real navigation, click, typing, scrolling, screenshot, browser context isolation, cleanup and cancellation.
