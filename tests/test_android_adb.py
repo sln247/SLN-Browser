@@ -65,7 +65,7 @@ class AndroidAdbBridgeTests(unittest.TestCase):
             subprocess.CompletedProcess(["adb"], 0, "Successfully paired", ""),
             subprocess.CompletedProcess(["adb"], 0, "connected to device", ""),
             subprocess.CompletedProcess(
-                ["adb"], 0, f"List of devices attached\\n{target} device product:phone model:Phone\\n", ""
+                ["adb"], 0, f"List of devices attached\n{target} device product:phone model:Phone\n", ""
             ),
             subprocess.CompletedProcess(["adb"], 0, "package:/data/app/com.android.chrome.apk", ""),
             subprocess.CompletedProcess(["adb"], 0, "Events injected: 1", ""),
@@ -87,7 +87,7 @@ class AndroidAdbBridgeTests(unittest.TestCase):
         pair_call = run.call_args_list[0]
         self.assertEqual(pair_call.args[0][-2:], ["pair", f"{host}:37123"])
         self.assertNotIn("123456", " ".join(pair_call.args[0]))
-        self.assertEqual(pair_call.kwargs["input"], "123456\\n")
+        self.assertEqual(pair_call.kwargs["input"], "123456\n")
         self.assertTrue(all(call.kwargs.get("shell") is not True for call in run.call_args_list))
         self.assertIn("localabstract:chrome_devtools_remote", run.call_args_list[-1].args[0])
 
