@@ -6,10 +6,8 @@ Chrome DevTools Protocol WebSocket. It avoids Playwright's bundled Node runtime.
 from __future__ import annotations
 
 import base64
-import ipaddress
 import json
 import os
-import re
 import threading
 import time
 import uuid
@@ -27,12 +25,10 @@ except ImportError:
 
 from browser_engine import validate_public_url
 from playwright_backend import (
-    DANGEROUS_ACTION_WORDS,
     HIGH_RISK_FORM_WORDS,
     MAX_INPUT_LENGTH,
     MAX_PAGE_TEXT_LENGTH,
     MAX_SCREENSHOT_BYTES,
-    MAX_SELECTOR_LENGTH,
     SESSION_TTL_SECONDS,
     is_mutating_control,
     is_sensitive_field,
@@ -537,6 +533,13 @@ def fill_interactive(
             raise HTTPException(403, "Authentication বা payment field-এ লেখা পাঠানো নিরাপত্তার কারণে বন্ধ।")
         if not metadata.get("visible") or metadata.get("disabled"):
             raise HTTPException(400, "Hidden বা disabled field পূরণ করা যাবে না।")
+        allowed_input_types = {
+            "text", "search", "email", "url", "tel", "number",
+            "date", "month", "week", "time", "datetime-local",
+        }
+        field_type = str(metadata.get("type", "")).lower()
+        if metadata.get("tag") == "input" and field_type not in allowed_input_types:
+            raise HTTPException(400, "এই ধরনের input field পূরণ করা যাবে না।")
         if metadata.get("tag") not in {"input", "textarea"} and metadata.get("role") != "textbox" and not metadata.get("contenteditable"):
             raise HTTPException(400, "শুধু text input, textarea বা contenteditable field পূরণ করা যাবে।")
         expression = (
@@ -570,12 +573,15 @@ def screenshot_interactive(session_id: str) -> dict[str, str]:
             timeout=12,
         )
         encoded = str(result.get("data", ""))
+        if len(encoded) > (MAX_SCREENSHOT_BYTES * 4 // 3) + 8:
+            raise HTTPException(413, "Screenshot ২ MB সীমা অতিক্রম করেছে।")
         try:
             image_bytes = base64.b64decode(encoded, validate=True)
         except (ValueError, TypeError) as exc:
             raise HTTPException(502, "Chrome screenshot data সঠিক নয়।") from exc
         if len(image_bytes) > MAX_SCREENSHOT_BYTES:
             raise HTTPException(413, "Screenshot ২ MB সীমা অতিক্রম করেছে।")
+        session.last_used = time.monotonic()
         return {
             "session_id": session.id,
             "mime_type": "image/png",
@@ -616,6 +622,7 @@ def inspect_form_submit(session_id: str, selector: str) -> dict[str, Any]:
         risk_text = " ".join(str(metadata.get(key, "")) for key in ("text", "form_text", "action_url"))
         if HIGH_RISK_FORM_WORDS.search(risk_text):
             raise HTTPException(403, "High-risk বা account/payment form submit করা যাবে না।")
+        session.last_used = time.monotonic()
         return {
             "page_url": str(metadata.get("page_url", ""))[:1000],
             "action_url": action_url[:1000],
