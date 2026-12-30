@@ -874,7 +874,7 @@ class InteractiveBrowserScrollRequest(BaseModel):
 class AndroidAdbPairRequest(BaseModel):
     host: str = Field(min_length=7, max_length=15)
     pairing_port: int = Field(ge=1, le=65535)
-    pairing_code: str = Field(min_length=6, max_length=6)
+    pairing_code: str
     connect_port: int = Field(ge=1, le=65535)
 
 
