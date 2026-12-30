@@ -153,6 +153,9 @@ class CDPConnection:
                         incoming = json.loads(raw)
                         if incoming.get("method") == "Fetch.requestPaused":
                             self._handle_fetch_event(incoming)
+                            response = self._pending.pop(command_id, None)
+                            if response is not None:
+                                break
                             continue
                         incoming_id = incoming.get("id")
                         if incoming_id != command_id:
