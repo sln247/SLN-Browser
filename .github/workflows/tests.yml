@@ -67,7 +67,7 @@ jobs:
         working-directory: source
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt -r requirements-browser.txt
+          python -m pip install -r requirements.txt -r requirements-browser.txt -r requirements-android.txt
           python -m playwright install --with-deps chromium
       - name: Launch headless Chromium with CDP
         working-directory: source
@@ -93,6 +93,12 @@ jobs:
         env:
           SLN_BROWSER_CDP_ENDPOINT: http://127.0.0.1:9222
         run: python -m unittest discover -s tests -p "test_playwright_cdp_live.py" -v
+      - name: Run real Chromium/CDP smoke tests with Native CDP
+        working-directory: source
+        env:
+          SLN_BROWSER_CDP_ENDPOINT: http://127.0.0.1:9222
+          SLN_BROWSER_CDP_ENGINE: native
+        run: python -m unittest discover -s tests -p "test_native_cdp_live.py" -v
       - name: Stop headless Chromium
         if: always()
         run: |
