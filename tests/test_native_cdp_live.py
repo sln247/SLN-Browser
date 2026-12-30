@@ -41,6 +41,7 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
               <button id="reveal" type="button" onclick="document.querySelector('#result').textContent='Clicked successfully'">Reveal details</button>
               <button id="danger" type="button">Delete account</button>
               <p id="result">Waiting</p>
+              <a id="about" href="https://example.com/">Read more</a>
               <form id="public-form" action="https://example.com/" method="GET">
                 <label for="public-name">Name</label><input id="public-name" name="name" type="text">
                 <button id="send" type="submit">Send message</button>
@@ -97,6 +98,16 @@ class NativeCDPLiveSmokeTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as approval_error:
                 backend.submit_form_interactive(session_id, "#send", confirmed=False)
             self.assertEqual(approval_error.exception.status_code, 409)
+            changed_details = dict(details)
+            changed_details["action_url"] = "https://example.org/"
+            with self.assertRaises(HTTPException) as changed_error:
+                backend.submit_form_interactive(
+                    session_id, "#send", confirmed=True, expected_details=changed_details
+                )
+            self.assertEqual(changed_error.exception.status_code, 409)
+
+            followed = backend.click_interactive(session_id, index=0)
+            self.assertIn("example.com", followed["url"])
 
 
         finally:
