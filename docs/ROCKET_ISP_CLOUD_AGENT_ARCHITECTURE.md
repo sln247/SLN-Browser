@@ -101,3 +101,20 @@ Before any deployment: run the complete unit suite and browser smoke suite, revi
 
 ### Remaining security caveat
 DNS validation is repeated for each navigation/request and exact cloud hostname allowlisting substantially reduces SSRF exposure, but application-level DNS checks alone do not cryptographically pin the resolved IP to the subsequent Chromium/requests socket connection. A hardened deployment still requires an enforced outbound network policy/egress proxy that blocks private, loopback, link-local and cloud-metadata ranges at connection time. Do not treat this branch as ready for public deployment until that control and per-user authentication are implemented and tested.
+
+## Read-only MCP service implementation — 2026-12-31
+
+- Added `mcp_server.py`, a separate Streamable HTTP MCP service using the official MCP Python SDK 2.x.
+- Exposed only four read-only tools: `browser_open`, `browser_snapshot`, `browser_click`, and `browser_close`.
+- The MCP tool surface does not expose form submission, JavaScript execution, shell access, CDP, ADB, billing, ISP sync, GitHub writes, Render deployment, merge, or release actions.
+- Browser evidence is bounded (page text capped at 12,000 characters and links capped at 50); form values are omitted from MCP results.
+- Added a fail-closed bearer-token ASGI guard. Missing/weak `SLN_MCP_BEARER_TOKEN` returns 503; missing/invalid credentials return 401. The unauthenticated `/health` endpoint reveals only service status.
+- Added MCP Host-header allowlisting through `SLN_MCP_ALLOWED_HOSTS`; default is loopback-only. Public deployment must explicitly set the exact public hostname.
+- Added `mcp>=2.4.1,<3` to the runtime dependencies and a focused auth/evidence boundary test file.
+
+### Important limits
+- This first MCP layer uses one service bearer token, not user-specific OAuth 2.1. Treat it as a private single-owner integration only; do not distribute the token.
+- The MCP browser tools currently use the HTTP HTML/PDF/DOCX engine. They do not yet provide a persistent authenticated Chromium workspace or user login/session handoff.
+- ChatGPT custom MCP servers support Streamable HTTP and static bearer authentication, but connecting the service requires the user to create a custom MCP connection in ChatGPT. This repository cannot register the connector inside the user's ChatGPT account. Availability and creation permissions depend on the ChatGPT plan/workspace.
+- The service has not been deployed and has not been tested from ChatGPT. Do not claim TinyFish replacement or cross-device cloud browser availability yet.
+- The DNS check is still a preflight check. A production deployment needs a connection-time egress proxy/firewall to block private, loopback, link-local, reserved and metadata IP ranges, eliminating the DNS re-resolution race.
