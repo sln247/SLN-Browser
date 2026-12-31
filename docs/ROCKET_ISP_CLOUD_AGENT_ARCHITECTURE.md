@@ -118,3 +118,23 @@ DNS validation is repeated for each navigation/request and exact cloud hostname 
 - ChatGPT custom MCP servers support Streamable HTTP and static bearer authentication, but connecting the service requires the user to create a custom MCP connection in ChatGPT. This repository cannot register the connector inside the user's ChatGPT account. Availability and creation permissions depend on the ChatGPT plan/workspace.
 - The service has not been deployed and has not been tested from ChatGPT. Do not claim TinyFish replacement or cross-device cloud browser availability yet.
 - The DNS check is still a preflight check. A production deployment needs a connection-time egress proxy/firewall to block private, loopback, link-local, reserved and metadata IP ranges, eliminating the DNS re-resolution race.
+
+
+## MCP implementation update — 2026-12-31
+
+- Added `mcp_server.py` as a separate ASGI service using the official MCP Python SDK 2.x and Streamable HTTP at `/mcp`.
+- Added three read-only tools: `browser_open`, `browser_snapshot`, and `browser_close`.
+- Added dedicated `SLN_MCP_TOKEN` bearer authentication (minimum 32 characters) and a separate exact Host allowlist via `SLN_MCP_ALLOWED_HOSTS`.
+- Added SDK DNS-rebinding/Host protection. In cloud mode an empty MCP Host allowlist rejects all MCP connections.
+- Added optional dependency file `requirements-mcp.txt`.
+- Added setup guide `docs/MCP_CONNECTOR_SETUP.md`.
+- Added CI job `mcp-unit` covering cloud API auth, SSRF/egress and MCP contract tests.
+- Latest verified MCP job ran 24 cloud/MCP tests successfully, including an in-process official MCP Client round trip for `tools/list` and all three `tools/call` operations.
+- Latest full CI run also passed Python 3.11, 3.12, 3.13 and 3.14 unit-test jobs; Chromium/CDP browser-smoke was still in progress at the time of this note.
+
+### Remaining blockers
+- No actual HTTPS MCP endpoint exists yet; no Render deployment or secret configuration was made.
+- No ChatGPT custom MCP app has been created or connected. ChatGPT setup is user/workspace-policy dependent and must be done from the supported ChatGPT web UI after deployment.
+- Static bearer tokens are interim single-principal credentials; per-user OAuth and session ownership remain required for cross-device multi-user access.
+- The MCP tools currently use the HTTP/HTML/PDF/DOCX reader and do not execute JavaScript or control an authenticated ISP browser profile.
+- Exact hostname allowlisting plus DNS-answer checks reduce SSRF risk but do not pin the actual socket destination. Enforced egress proxy/network policy remains mandatory before public deployment.
