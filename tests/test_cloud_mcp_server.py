@@ -112,7 +112,7 @@ class MCPProtocolRoundTripTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("True", repr(closed))
 
 
-class MCPServerContractTests(unittest.TestCase):
+class MCPServerContractTests(unittest.IsolatedAsyncioTestCase):
     def test_cloud_mode_requires_explicit_mcp_host_allowlist(self):
         with patch.dict(os.environ, {"SLN_CLOUD_MODE": "1"}, clear=True):
             self.assertEqual(_mcp_allowed_hosts(), [])
