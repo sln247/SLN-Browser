@@ -76,3 +76,28 @@ A public Render URL alone does not make this service callable by ChatGPT. Assist
 
 ### Verification gate
 Before any deployment: run the complete unit suite and browser smoke suite, review the PR diff, add cloud-mode integration tests, verify no API route bypasses the middleware, and implement user identity/session management. Do not deploy this interim bearer-token build as the final public service.
+
+
+## Security implementation update — 2026-12-31
+
+### Cloud-mode egress boundary
+- `validate_public_url` now enforces an exact hostname allowlist whenever `SLN_CLOUD_MODE` is enabled.
+- Default allowlist: Rocket ISP panel, GitHub API/repository hosts, and Render dashboard/service hostnames.
+- Operators may replace the list using `SLN_BROWSER_ALLOWED_HOSTS`; wildcard entries are ignored and are not supported.
+- Cloud mode permits only standard HTTP/HTTPS ports (80/443).
+- Every DNS answer is checked; if any resolved address is non-global (including private, loopback, link-local or reserved), navigation is rejected.
+- Existing HTTP redirect handling validates every redirect destination; Playwright request routing and Native CDP Fetch interception call the same URL validator for page and subresource requests.
+- Cloud bearer authentication now protects the workspace, static assets, API, and docs; only `/api/health` is exempt. This intentionally means the browser UI remains inaccessible until a proper user login/session flow is implemented.
+
+### Added regression coverage
+- Exact allowed host accepted.
+- Non-allowlisted hostname rejected before DNS lookup.
+- Nonstandard port rejected.
+- Mixed public/private DNS answers rejected.
+- Unlisted IP literal and wildcard allowlist rejected.
+- Malformed URL rejected.
+- Local mode still permits normal public-web navigation.
+- Cloud authentication tests now also cover the root workspace, static UI and API docs.
+
+### Remaining security caveat
+DNS validation is repeated for each navigation/request and exact cloud hostname allowlisting substantially reduces SSRF exposure, but application-level DNS checks alone do not cryptographically pin the resolved IP to the subsequent Chromium/requests socket connection. A hardened deployment still requires an enforced outbound network policy/egress proxy that blocks private, loopback, link-local and cloud-metadata ranges at connection time. Do not treat this branch as ready for public deployment until that control and per-user authentication are implemented and tested.
