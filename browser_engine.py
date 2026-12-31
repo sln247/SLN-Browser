@@ -85,24 +85,73 @@ def _read_limited_response(response: requests.Response, max_bytes: int = MAX_HTM
         response.close()
 
 
+def _cloud_mode_enabled() -> bool:
+    return __import__("os").getenv("SLN_CLOUD_MODE", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _cloud_allowed_hosts() -> set[str]:
+    """Return exact cloud egress hostnames; wildcards are intentionally unsupported."""
+    import os
+
+    configured = os.getenv("SLN_BROWSER_ALLOWED_HOSTS", "").strip()
+    values = configured.split(",") if configured else [
+        "rocketinternet.ispdigital.cloud",
+        "github.com",
+        "api.github.com",
+        "raw.githubusercontent.com",
+        "render.com",
+        "dashboard.render.com",
+    ]
+    hosts: set[str] = set()
+    for value in values:
+        candidate = value.strip().rstrip(".").lower()
+        if not candidate or "*" in candidate or "/" in candidate or ":" in candidate:
+            continue
+        try:
+            hosts.add(candidate.encode("idna").decode("ascii"))
+        except UnicodeError:
+            continue
+    return hosts
+
+
 def validate_public_url(url: str) -> str:
-    parts = urlsplit(url.strip())
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    try:
+        parts = urlsplit(url.strip())
+        host = (parts.hostname or "").rstrip(".").lower()
+        port = parts.port
+    except ValueError as exc:
+        raise HTTPException(400, "URL-এর গঠন সঠিক নয়।") from exc
+    if parts.scheme not in ("http", "https") or not host:
         raise HTTPException(400, "শুধু বৈধ http/https URL ব্যবহার করা যাবে।")
     if parts.username or parts.password:
         raise HTTPException(400, "URL-এর মধ্যে username/password গ্রহণযোগ্য নয়।")
-    host = parts.hostname.rstrip(".").lower()
-    if host in ("localhost",) or host.endswith(".localhost") or host.endswith(".local"):
-        raise HTTPException(400, "লোকাল/প্রাইভেট ঠিকানায় অনুরোধ নিরাপত্তার কারণে বন্ধ।")
     try:
-        addresses = {ipaddress.ip_address(host)}
+        normalized_host = host.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise HTTPException(400, "ডোমেইন নামটি বৈধ নয়।") from exc
+    if normalized_host in ("localhost",) or normalized_host.endswith((".localhost", ".local")):
+        raise HTTPException(400, "লোকাল/প্রাইভেট ঠিকানায় অনুরোধ নিরাপত্তার কারণে বন্ধ।")
+
+    if _cloud_mode_enabled():
+        allowed_hosts = _cloud_allowed_hosts()
+        if normalized_host not in allowed_hosts:
+            raise HTTPException(403, "Cloud Browser-এর জন্য এই ডোমেইন অনুমোদিত নয়।")
+        if port not in (None, 80, 443):
+            raise HTTPException(403, "Cloud Browser-এ শুধু standard HTTP/HTTPS port অনুমোদিত।")
+
+    try:
+        addresses = {ipaddress.ip_address(normalized_host)}
     except ValueError:
         try:
             addresses = {
-                ipaddress.ip_address(item[4][0])
-                for item in socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80), type=socket.SOCK_STREAM)
+                ipaddress.ip_address(item[4][0].split("%", 1)[0])
+                for item in socket.getaddrinfo(
+                    normalized_host,
+                    port or (443 if parts.scheme == "https" else 80),
+                    type=socket.SOCK_STREAM,
+                )
             }
-        except OSError:
+        except (OSError, ValueError):
             raise HTTPException(400, "ডোমেইন ঠিকানা যাচাই করা যায়নি।")
     if not addresses or any(not ip.is_global for ip in addresses):
         raise HTTPException(400, "প্রাইভেট/লোকাল নেটওয়ার্কে প্রবেশ বন্ধ।")
