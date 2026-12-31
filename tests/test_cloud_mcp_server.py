@@ -80,10 +80,10 @@ class MCPServerContractTests(unittest.TestCase):
                 ["browser.example.com", "browser.example.com:*"],
             )
 
-    def test_mcp_server_registers_only_three_read_only_tools(self):
-        self.assertIsNotNone(mcp)
+    async def test_mcp_server_registers_only_three_read_only_tools(self):
+        tools = await mcp.list_tools()
         self.assertEqual(
-            {tool.name for tool in mcp._tool_manager.list_tools()},
+            {tool.name for tool in tools},
             {"browser_open", "browser_snapshot", "browser_close"},
         )
 
