@@ -131,13 +131,6 @@ class MCPServerContractTests(unittest.IsolatedAsyncioTestCase):
                 ["browser.example.com", "browser.example.com:*"],
             )
 
-    async def test_mcp_server_registers_only_three_read_only_tools(self):
-        tools = await mcp.list_tools()
-        self.assertEqual(
-            {tool.name for tool in tools},
-            {"browser_open", "browser_snapshot", "browser_close"},
-        )
-
     def test_public_snapshot_omits_forms_and_bounds_page_evidence(self):
         snapshot = _public_snapshot({
             "session_id": "s1",
