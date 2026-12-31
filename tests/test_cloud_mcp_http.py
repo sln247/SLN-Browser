@@ -7,7 +7,6 @@ from unittest.mock import patch
 import httpx
 
 import mcp_server
-from mcp_server import mcp
 
 
 class TestMCPHttpTransportSecurity(unittest.IsolatedAsyncioTestCase):
