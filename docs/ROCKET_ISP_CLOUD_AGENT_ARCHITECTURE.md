@@ -54,3 +54,25 @@ A public Render URL alone does not make this service callable by ChatGPT. Assist
 - Existing README describes the app as not yet a full browser engine; do not market it as a general-purpose remote browser until worker and device-bridge behavior is implemented and tested.
 - Render currently has no SLN Browser service in the inspected workspace.
 - No deployment has been created. This branch does not alter main or production.
+
+## Implementation status — 2026-12-31
+
+### Completed on `feat/rocket-isp-cloud-agent`
+- Added a cloud-mode API authentication middleware in `server.py`.
+- When `SLN_CLOUD_MODE=1` (also accepts `true` / `yes`), every `/api/*` route except the non-sensitive `/api/health` probe requires an `Authorization: Bearer` token.
+- Token comparison uses `secrets.compare_digest`.
+- Cloud mode fails closed with HTTP 503 if `SLN_API_TOKEN` is absent or shorter than 32 characters.
+- Local development remains unchanged when cloud mode is disabled.
+- Added `SLN_CLOUD_MODE` and `SLN_API_TOKEN` examples to `.env.example`.
+- Added focused middleware regression tests in `tests/test_cloud_api_auth.py`.
+
+### Not yet completed / not yet verified
+- The bearer token is a temporary single-service credential, not per-user OAuth/OIDC or scoped MCP authorization.
+- No cloud deployment has been made and no secrets have been configured.
+- No live ChatGPT custom connector/MCP registration has been performed.
+- The existing UI does not yet provide a secure login/token lifecycle for cross-device users.
+- DNS rebinding and browser-navigation redirect protections still require dedicated adversarial tests; existing URL validation is present in browser engines but is not a substitute for those tests.
+- Android ADB/CDP remains a private device-bridge feature and must not be exposed as a public network listener.
+
+### Verification gate
+Before any deployment: run the complete unit suite and browser smoke suite, review the PR diff, add cloud-mode integration tests, verify no API route bypasses the middleware, and implement user identity/session management. Do not deploy this interim bearer-token build as the final public service.
