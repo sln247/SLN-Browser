@@ -105,10 +105,10 @@ DNS validation is repeated for each navigation/request and exact cloud hostname 
 ## Read-only MCP service implementation — 2026-12-31
 
 - Added `mcp_server.py`, a separate Streamable HTTP MCP service using the official MCP Python SDK 2.x.
-- Exposed only four read-only tools: `browser_open`, `browser_snapshot`, `browser_click`, and `browser_close`.
+- Exposed only three read-only tools: `browser_open`, `browser_snapshot`, and `browser_close`.
 - The MCP tool surface does not expose form submission, JavaScript execution, shell access, CDP, ADB, billing, ISP sync, GitHub writes, Render deployment, merge, or release actions.
 - Browser evidence is bounded (page text capped at 12,000 characters and links capped at 50); form values are omitted from MCP results.
-- Added a fail-closed bearer-token ASGI guard. Missing/weak `SLN_MCP_BEARER_TOKEN` returns 503; missing/invalid credentials return 401. The unauthenticated `/health` endpoint reveals only service status.
+- Added a fail-closed bearer-token ASGI guard. Missing/weak `SLN_MCP_TOKEN` returns 503; missing/invalid credentials return 401. The unauthenticated `/health` endpoint reveals only service status.
 - Added MCP Host-header allowlisting through `SLN_MCP_ALLOWED_HOSTS`; default is loopback-only. Public deployment must explicitly set the exact public hostname.
 - Added `mcp>=2.4.1,<3` to the runtime dependencies and a focused auth/evidence boundary test file.
 
