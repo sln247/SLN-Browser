@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.middleware import Middleware
 from starlette.responses import JSONResponse
@@ -79,7 +79,7 @@ class MCPBearerAuthMiddleware:
         await self.app(scope, receive, send)
 
 
-mcp = FastMCP(
+mcp = MCPServer(
     "SLN Browser",
     instructions=(
         "Use these tools only for user-authorized, read-only page inspection. "
