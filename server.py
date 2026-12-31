@@ -9,6 +9,8 @@ import re
 import time
 import threading
 import uuid
+import os
+import secrets
 from email.utils import parsedate_to_datetime
 
 import requests
@@ -86,6 +88,34 @@ app = FastAPI(
 )
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+@app.middleware("http")
+async def require_cloud_api_token(request: Request, call_next):
+    """Fail closed for cloud-hosted API access until a scoped auth layer is installed.
+
+    Local development remains unchanged. In cloud mode every /api route except
+    the non-sensitive health probe requires a constant-time checked bearer token.
+    """
+    if os.getenv("SLN_CLOUD_MODE", "").strip().lower() in {"1", "true", "yes"}:
+        if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+            configured_token = os.getenv("SLN_API_TOKEN", "")
+            if len(configured_token) < 32:
+                from fastapi.responses import JSONResponse
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": "Cloud API authentication is not configured."},
+                )
+            authorization = request.headers.get("authorization", "")
+            scheme, _, supplied_token = authorization.partition(" ")
+            if scheme.lower() != "bearer" or not supplied_token or not secrets.compare_digest(supplied_token, configured_token):
+                from fastapi.responses import JSONResponse
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Valid bearer token required."},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+    return await call_next(request)
+
 
 
 class SearchRequest(BaseModel):
