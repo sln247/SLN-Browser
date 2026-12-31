@@ -97,7 +97,7 @@ async def require_cloud_api_token(request: Request, call_next):
     the non-sensitive health probe requires a constant-time checked bearer token.
     """
     if os.getenv("SLN_CLOUD_MODE", "").strip().lower() in {"1", "true", "yes"}:
-        if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        if request.url.path != "/api/health":
             configured_token = os.getenv("SLN_API_TOKEN", "")
             if len(configured_token) < 32:
                 from fastapi.responses import JSONResponse
