@@ -1,0 +1,3 @@
+# Optional authenticated Streamable HTTP MCP endpoint.
+# Keep MCP SDK on the patched 1.x line; SLN currently uses FastMCP's v1 API.
+mcp>=1.28.1,<2.0.0
