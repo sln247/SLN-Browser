@@ -4,6 +4,9 @@ import os
 import unittest
 from unittest.mock import patch
 
+from mcp import Client
+
+import mcp_server
 from mcp_server import (
     MCPBearerAuthMiddleware,
     _mcp_allowed_hosts,
@@ -59,6 +62,54 @@ class MCPBearerMiddlewareTests(unittest.IsolatedAsyncioTestCase):
     async def test_health_is_public(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(await self._request("/health"), 204)
+
+
+class _FakeBrowserSession:
+    id = "session-test"
+
+    def open(self, url):
+        return {
+            "session_id": self.id,
+            "url": url,
+            "title": "Example",
+            "document_type": "html",
+            "engine": "fake",
+            "text": "Read-only evidence",
+            "links": [],
+            "forms": [{"fields": [{"name": "password", "value": "not-returned"}]}],
+        }
+
+    def snapshot(self):
+        return self.open("https://example.com/")
+
+
+class MCPProtocolRoundTripTests(unittest.IsolatedAsyncioTestCase):
+    async def test_client_lists_and_calls_read_only_tools(self):
+        fake = _FakeBrowserSession()
+        with patch("mcp_server.get_session", return_value=fake), patch(
+            "mcp_server.close_session", return_value=True
+        ):
+            async with Client(mcp) as client:
+                listing = await client.list_tools()
+                names = {tool.name for tool in listing.tools}
+                self.assertEqual(names, {"browser_open", "browser_snapshot", "browser_close"})
+
+                opened = await client.call_tool("browser_open", {"url": "https://example.com/"})
+                self.assertFalse(opened.is_error)
+                self.assertIn("Read-only evidence", repr(opened))
+                self.assertNotIn("not-returned", repr(opened))
+
+                snapshot = await client.call_tool(
+                    "browser_snapshot", {"session_id": "session-test"}
+                )
+                self.assertFalse(snapshot.is_error)
+                self.assertIn("Example", repr(snapshot))
+
+                closed = await client.call_tool(
+                    "browser_close", {"session_id": "session-test"}
+                )
+                self.assertFalse(closed.is_error)
+                self.assertIn("True", repr(closed))
 
 
 class MCPServerContractTests(unittest.TestCase):
