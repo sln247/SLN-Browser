@@ -41,6 +41,16 @@ class CloudApiAuthTests(unittest.IsolatedAsyncioTestCase):
             result = await self._call("/api/health")
         self.assertEqual(result, "passed")
 
+
+    async def test_browser_workspace_and_docs_are_protected_in_cloud_mode(self):
+        with patch.dict(os.environ, {"SLN_CLOUD_MODE": "1", "SLN_API_TOKEN": "t" * 48}):
+            home = await self._call("/")
+            static = await self._call("/static/index.html")
+            docs = await self._call("/docs")
+        self.assertEqual(home.status_code, 401)
+        self.assertEqual(static.status_code, 401)
+        self.assertEqual(docs.status_code, 401)
+
     async def test_local_development_mode_remains_unchanged(self):
         with patch.dict(os.environ, {}, clear=True):
             result = await self._call("/api/browser/capabilities")
