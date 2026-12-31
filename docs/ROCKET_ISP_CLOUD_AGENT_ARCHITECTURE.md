@@ -1,0 +1,56 @@
+# SLN Browser — Rocket ISP Cloud Agent Architecture
+
+Status: implementation proposal on an isolated feature branch; not deployed.
+
+## Objective
+Turn SLN Browser into the reusable browser automation layer for the Rocket ISP Ecosystem:
+1. Cloud-hosted agent callable by an authorized assistant/integration for read-only ISP-panel inspection, API/network observation, GitHub and Render checks, evidence capture, and comparison.
+2. User-facing browser workspace reachable from different devices and apps.
+3. Optional private device bridge for Android Chrome. Device control must be explicitly user-authorized; never expose unauthenticated public debugging ports.
+
+## Critical distinction
+A public Render URL alone does not make this service callable by ChatGPT. Assistant-side use requires a supported authenticated connector/MCP integration exposing narrowly scoped tools (start task, inspect task, fetch evidence, stop task). This is a separate deliverable and must be verified before claiming assistant-side operation.
+
+## Proposed topology
+- Public web/API: Render HTTPS service.
+- Authentication: OIDC/OAuth authorization-code flow for human UI; short-lived scoped bearer tokens for machine/MCP clients. No shared static admin password.
+- Browser workers: isolated Playwright/Chromium workers, one context per task, bounded concurrency, strict egress policy.
+- Task API: asynchronous job queue with task state, audit log, screenshots/DOM/network evidence and redacted artifacts.
+- Persistent store: managed PostgreSQL for task metadata; object storage for bounded artifacts. No secrets or subscriber personal data in logs/artifacts unless explicitly required and access-controlled.
+- Optional Android bridge: outbound-only authenticated WebSocket from Termux to cloud; no public ADB/CDP port or inbound phone port-forwarding. User can revoke pairing.
+- ChatGPT integration: MCP server or approved custom connector with narrowly scoped browser start/get/evidence/cancel tools and per-user scoped credentials.
+
+## Security requirements (release blockers)
+- Replace localhost-as-authentication assumptions with real authentication and per-route authorization.
+- Default deny private, loopback, link-local, metadata, RFC1918 and internal network destinations; revalidate redirects and resolved IPs to prevent SSRF/DNS rebinding.
+- Allowlist Rocket ISP domains and explicitly approved GitHub/Render domains for project workflows.
+- No arbitrary shell, code execution, JavaScript injection, unrestricted downloads, or public CDP/ADB endpoints.
+- Read-only by default. Form submission, Sync Clients & Servers, account changes, billing actions, deployments, merges and releases require separate explicit approval; excluded from initial cloud agent.
+- Login/session material encrypted and isolated per user, never logged or returned to the model. User signs in directly; never request passwords or cookies in chat.
+- Rate limits, task quotas, concurrency caps, CSRF protection, secure cookies, CORS allowlist, security headers, audit logs, retention/deletion controls and abuse monitoring.
+- No TinyFish wallet or paid service dependency.
+
+## Rocket ISP workflow policy
+- Cloud Connect remains the sole subscriber source of truth.
+- Subscriber count comes from /MACResellerClient/Index; expected baseline is 52. Never replace a valid snapshot with an empty/incomplete response.
+- Separate Client List, Client Monitor, Billing and Billing List evidence. Do not infer endpoint mapping without captured request/response evidence.
+- Do not trigger Sync Clients & Servers or other state-changing actions.
+- Do not claim ping/traffic are live telemetry without verified source and timestamp.
+- Keep application repository and sln247/rocket-isp-project-context separate. Context updates exclude secrets and customer personal data.
+
+## Delivery sequence
+1. Threat-model and audit existing endpoints; enumerate localhost-only and state-changing routes.
+2. Add auth/authorization middleware and tests; add safe URL/redirect/DNS egress validation.
+3. Split public read-only API from privileged device bridge and approval-gated actions.
+4. Add task queue, evidence storage, retention controls and operational health checks.
+5. Add MCP/custom-connector server and test it from the actual assistant integration. A generic REST endpoint is not assistant integration.
+6. Deploy to Render only after security tests pass; use free tier if supported and adequate. Never upgrade or top up without user approval.
+7. Add outbound-only Android bridge and cross-device UI after cloud core is secure.
+8. Verify end-to-end using a public test page first, then Rocket ISP in read-only mode with user-operated sign-in.
+
+## Current known limitations
+- Existing SLN Browser is a FastAPI search and agent starter with local HTML browser engine, optional Playwright/CDP and experimental Android ADB pairing.
+- Dataset, Monitor and Android pairing APIs are localhost-only because there is no user-account system.
+- Existing README describes the app as not yet a full browser engine; do not market it as a general-purpose remote browser until worker and device-bridge behavior is implemented and tested.
+- Render currently has no SLN Browser service in the inspected workspace.
+- No deployment has been created. This branch does not alter main or production.
